@@ -1,0 +1,1045 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  DATEI:     skregel.goh  -  Karten, Regeln, Spielwerte, Computergegner
+ *
+ *  Nur Regeln, keine Grafik: tools/pruefe_regel.c uebersetzt diese Datei
+ *  auch auf dem PC und laesst dort Computer gegen Computer spielen.
+ *
+ *  Eine Karte ist eine Zahl 0 .. 31: Farbe * 8 + Bild.
+ *      Farbe   0 Karo, 1 Herz, 2 Pik, 3 Kreuz
+ *      Bild    0 Sieben, 1 Acht, 2 Neun, 3 Dame, 4 Koenig, 5 Zehn, 6 Ass,
+ *              7 Bube           (Reihenfolge beim Stechen, nur der Bube
+ *                                ist Trumpf und steht ausserhalb)
+ *
+ *  Spieler 0 ist der Mensch, 1 sitzt links, 2 rechts; es geht im
+ *  Uhrzeigersinn 0, 1, 2.
+ *
+ ***********************************************************************/
+
+#pragma code_seg("RuleCode")
+
+#define NUM_CARDS   32
+#define NUM_PL      3
+#define MAX_HAND    12              /* 10 Karten und der Skat */
+#define NO_CARD     0xff
+
+#define SUIT(c)     ((byte) ((c) >> 3))
+#define RANK(c)     ((byte) ((c) & 7))
+#define R_BUBE      7
+
+/* Spiele. 0 .. 3 = Farbspiel mit dieser Farbe als Trumpf */
+#define G_GRAND     4
+#define G_NULL      5
+#define NUM_GAMES   6
+
+/* Zusaetze zum Spiel (Bits von Game.mods) */
+#define MOD_HAND    1
+#define MOD_SCHN    2               /* Schneider angesagt */
+#define MOD_SCHW    4               /* Schwarz angesagt */
+#define MOD_OUVERT  8
+
+/* Spielstaerke */
+#define LV_EASY     0
+#define LV_MID      1
+#define LV_HARD     2
+
+#define NAME_LEN    12
+#define MAX_LIST    36              /* laengste Liste */
+
+/***********************************************************************
+ *              Spielstand
+ ***********************************************************************/
+
+/* Das Abspielen der zehn Stiche. Der starke Computer kopiert diesen Block
+ * und spielt darin zur Probe weiter (siehe TryOut), darum ist er klein. */
+typedef struct {
+    byte    hand[NUM_PL][MAX_HAND];
+    byte    n[NUM_PL];              /* so viele Karten hat jeder */
+    byte    trick[NUM_PL];          /* der Stich: Karten in der Reihenfolge */
+    byte    tn;                     /* ... so viele liegen */
+    byte    lead;                   /* ... wer kam heraus */
+    byte    cur;                    /* wer ist dran */
+    byte    decl;                   /* Alleinspieler */
+    byte    gone[NUM_CARDS];        /* TRUE: Karte ist schon gefallen */
+    byte    none[NUM_PL];           /* Bit g: hat Farbe g nicht bedient */
+    byte    pts;                    /* Augen des Alleinspielers, mit Skat */
+    byte    tricks;                 /* Stiche des Alleinspielers */
+    byte    done;                   /* gespielte Stiche */
+} Play;
+
+/* Zeile auf der Skatliste */
+typedef struct {
+    byte    who;                    /* Alleinspieler, NUM_PL = eingepasst */
+    sword   value;                  /* gutgeschrieben oder abgezogen */
+} Entry;
+
+/* Alles, was gesichert wird */
+typedef struct {
+    byte    version, running, phase;
+    byte    level;                  /* LV_... */
+    byte    len;                    /* so viele Spiele hat die Liste */
+    byte    tour;                   /* TRUE: Turnierwertung */
+    byte    done;                   /* so viele sind gespielt */
+    byte    dealer;                 /* Geber */
+    char    name[NUM_PL][NAME_LEN + 1];
+    sword   score[NUM_PL];
+    byte    won[NUM_PL], lost[NUM_PL];
+    Entry   list[MAX_LIST];
+    /* das laufende Spiel */
+    byte    skat[2];
+    byte    game, mods;             /* G_... , MOD_... */
+    word    bid;                    /* Reizwert, 0 = noch keiner */
+    dword   own;                    /* Karten des Alleinspielers mit Skat,
+                                     * Bit c: fuer die Spitzen */
+    byte    last[NUM_PL];           /* letzter Stich */
+    byte    lastLead, lastWin;
+    byte    capt[NUM_CARDS];        /* wem gehoert die gefallene Karte:
+                                     * Spieler + 1, 0 = noch im Spiel */
+    Play    pl;
+} Game;
+static Game    sGame;
+
+/* Augen je Bild */
+static const byte points[8] = { 0, 0, 0, 3, 4, 10, 11, 2 };
+#define PTS(c)      (points[RANK(c)])
+
+/* Grundwerte der Spiele und der vier Nullspiele */
+static const byte baseVal[NUM_GAMES] = { 9, 10, 11, 12, 24, 23 };
+
+/* ---------- Zufall ---------- */
+
+static dword   sSeed = 1;
+static word
+Rnd(word n)
+{
+    sSeed = sSeed * 1103515245UL + 12345UL;
+    return (word) ((word) (sSeed >> 16) % n);
+}
+
+/***********************************************************************
+ *              Farbe und Rang im laufenden Spiel
+ ***********************************************************************
+ * Was sticht was, haengt vom Spiel ab. SetTables rechnet es einmal aus;
+ * danach genuegt ein Blick in die Tabellen.
+ ***********************************************************************/
+
+#define TRUMP       4               /* Gruppe der Truempfe */
+static byte    tGame = 0xff;        /* dafuer gelten die Tabellen */
+static byte    tGrp[NUM_CARDS];     /* Gruppe: 0 .. 3 Farbe, 4 Trumpf */
+static byte    tOrd[NUM_CARDS];     /* Rang darin, 0 = kleinste */
+static byte    gList[5][11];        /* je Gruppe die Karten, hoechste zuerst */
+static byte    gLen[5];
+
+static void
+SetTables(byte g)
+{
+    static const byte nullOrd[8] = { 0, 1, 2, 5, 6, 3, 7, 4 };
+    byte c, k, i, r;
+
+    if (tGame == g) return;
+    tGame = g;
+    memset(gLen, 0, sizeof(gLen));
+    for (c = 0; c < NUM_CARDS; c++) {
+        r = RANK(c);
+        if (g == G_NULL) {
+            tGrp[c] = SUIT(c);
+            tOrd[c] = nullOrd[r];
+        } else if (r == R_BUBE) {
+            tGrp[c] = TRUMP;
+            tOrd[c] = (byte) (8 + SUIT(c));
+        } else {
+            tGrp[c] = (SUIT(c) == g) ? TRUMP : SUIT(c);
+            tOrd[c] = r;
+        }
+        k = tGrp[c];                            /* einsortieren */
+        for (i = gLen[k]++; i && tOrd[gList[k][i - 1]] < tOrd[c]; i--) {
+            gList[k][i] = gList[k][i - 1];
+        }
+        gList[k][i] = c;
+    }
+}
+
+/* Sticht Karte c die bisher beste b? */
+static Boolean
+Beats(byte c, byte b)
+{
+    if (tGrp[c] == tGrp[b]) return tOrd[c] > tOrd[b];
+    return tGrp[c] == TRUMP;
+}
+
+/* Stelle der besten Karte in einem Stich aus n Karten */
+static word
+BestOf(const byte *trick, word n)
+{
+    word i, b = 0;
+    for (i = 1; i < n; i++) if (Beats(trick[i], trick[b])) b = i;
+    return b;
+}
+
+/***********************************************************************
+ *              Stiche
+ ***********************************************************************/
+
+/* Darf Spieler s->cur die Karte an Stelle i spielen? Farbe bekennen! */
+static Boolean
+MayPlay(const Play *s, word i)
+{
+    const byte *h = s->hand[s->cur];
+    word k;
+    byte g;
+
+    if (!s->tn) return TRUE;
+    g = tGrp[s->trick[0]];
+    if (tGrp[h[i]] == g) return TRUE;
+    for (k = 0; k < s->n[s->cur]; k++) if (tGrp[h[k]] == g) return FALSE;
+    return TRUE;
+}
+
+/***********************************************************************
+ *              PlayCard
+ ***********************************************************************
+ * ZWECK:       Spieler s->cur legt die Karte an Stelle i. Mit der dritten
+ *              Karte ist der Stich fertig; er bleibt aber noch liegen, bis
+ *              TakeTrick ihn einzieht.
+ ***********************************************************************/
+static void
+PlayCard(Play *s, word i)
+{
+    byte p = s->cur, *h = s->hand[p], c = h[i];
+    word n;
+
+    if (s->tn && tGrp[c] != tGrp[s->trick[0]]) s->none[p] |= 1 << tGrp[s->trick[0]];
+    n = --s->n[p];
+    for (; i < n; i++) h[i] = h[i + 1];
+    if (!s->tn) s->lead = p;
+    s->trick[s->tn++] = c;
+    s->gone[c] = TRUE;
+    s->cur = (byte) ((p == 2) ? 0 : p + 1);
+}
+
+/* Fertigen Stich einziehen. RUECKGABE: Gewinner; er kommt heraus */
+static byte
+TakeTrick(Play *s)
+{
+    byte w = (byte) (s->lead + BestOf(s->trick, 3));
+
+    if (w > 2) w -= 3;
+    if (w == s->decl) {
+        s->pts += PTS(s->trick[0]) + PTS(s->trick[1]) + PTS(s->trick[2]);
+        s->tricks++;
+    }
+    s->tn = 0;
+    s->done++;
+    s->lead = s->cur = w;
+    return w;
+}
+
+/***********************************************************************
+ *              Spielwerte
+ ***********************************************************************/
+
+/* Spitzen: mit wie vielen oder ohne wie viele? cards: Bit c = Karte c.
+ * *with = TRUE fuer "mit" */
+static word
+Matadors(dword cards, byte g, Boolean *with)
+{
+    word i, n = 0, max = (g < G_GRAND) ? 11 : 4;
+    byte c;
+    Boolean has, first = FALSE;
+    static const byte down[7] = { 6, 5, 4, 3, 2, 1, 0 };
+
+    for (i = 0; i < max; i++) {
+        c = (i < 4) ? (byte) ((3 - i) * 8 + R_BUBE) : (byte) (g * 8 + down[i - 4]);
+        has = (cards >> c) & 1;
+        if (!i) first = has;
+        if (has != first) break;
+        n++;
+    }
+    *with = first;
+    return n;
+}
+
+/* Wert eines Nullspiels */
+static word
+NullValue(byte mods)
+{
+    if (mods & MOD_OUVERT) return (mods & MOD_HAND) ? 59 : 46;
+    return (mods & MOD_HAND) ? 35 : 23;
+}
+
+/* Mindestens erreichter Spielwert, wenn g mit mods gewonnen wird. Die
+ * hoeheren Ansagen schliessen die kleineren ein. */
+static word
+GameValue(dword cards, byte g, byte mods)
+{
+    Boolean with;
+    word    f;
+
+    if (g == G_NULL) return NullValue(mods);
+    f = Matadors(cards, g, &with) + 1;
+    if (mods & MOD_HAND) f++;
+    if (mods & MOD_SCHN) f += 2;
+    if (mods & MOD_SCHW) f += 2;
+    if (mods & MOD_OUVERT) f++;
+    return f * baseVal[g];
+}
+
+/* Naechster Reizwert ueber v. Moeglich sind alle Werte, die ein Spiel
+ * haben kann. */
+static word
+NextBid(word v)
+{
+    word i;
+
+    for (v++; v < 265; v++) {
+        if (v < 18) continue;
+        if (v == 23 || v == 35 || v == 46 || v == 59) return v;
+        for (i = 0; i < 4; i++) if (v % baseVal[i] == 0 && v / baseVal[i] <= 18) return v;
+        if (v % 24 == 0) return v;
+    }
+    return 264;
+}
+
+/* Ergebnis eines Spiels, fuer die Tafel */
+typedef struct {
+    Boolean won, over;              /* over: ueberreizt */
+    Boolean with;                   /* mit oder ohne Spitzen */
+    word    peaks;                  /* ... so vielen */
+    word    factor;                 /* Spielstufe, 0 bei Null */
+    word    value;                  /* Spielwert */
+    Boolean schn, schw;             /* Schneider, Schwarz gespielt */
+} Result;
+static Result  sRes;
+
+/***********************************************************************
+ *              Judge
+ ***********************************************************************
+ * ZWECK:       Das zu Ende gespielte Spiel abrechnen (nach sRes).
+ * REGELN:      Verloren zaehlt doppelt. Schneider und Schwarz zaehlen
+ *              fuer beide Seiten. Ist der Reizwert hoeher als der
+ *              Spielwert, hat sich der Alleinspieler ueberreizt: Es gilt
+ *              das kleinste Vielfache des Grundwerts, das reicht.
+ ***********************************************************************/
+static void
+Judge(void)
+{
+    const Play *s = &sGame.pl;
+    byte    g = sGame.game, m = sGame.mods;
+    word    b = baseVal[g];
+
+    memset(&sRes, 0, sizeof(sRes));
+    if (g == G_NULL) {
+        sRes.won = (s->tricks == 0);
+        sRes.value = NullValue(m);
+        if (sRes.value < sGame.bid) {
+            sRes.over = TRUE;
+            sRes.won = FALSE;
+            sRes.value = (sGame.bid + b - 1) / b * b;
+        }
+        return;
+    }
+    sRes.won = (s->pts >= 61);
+    sRes.schn = (s->pts >= 90 || s->pts <= 30);
+    sRes.schw = (s->tricks == 10 || s->tricks == 0);
+    if (sRes.schw) sRes.schn = TRUE;
+    if ((m & MOD_SCHN) && s->pts < 90) sRes.won = FALSE;
+    if ((m & MOD_SCHW) && s->tricks < 10) sRes.won = FALSE;
+    sRes.peaks = Matadors(sGame.own, g, &sRes.with);
+    sRes.factor = sRes.peaks + 1;
+    if (m & MOD_HAND) sRes.factor++;
+    if (sRes.schn || (m & MOD_SCHN)) sRes.factor++;
+    if (m & MOD_SCHN) sRes.factor++;
+    if (sRes.schw || (m & MOD_SCHW)) sRes.factor++;
+    if (m & MOD_SCHW) sRes.factor++;
+    if (m & MOD_OUVERT) sRes.factor++;
+    sRes.value = sRes.factor * b;
+    if (sRes.value < sGame.bid) {
+        sRes.over = TRUE;
+        sRes.won = FALSE;
+        sRes.value = (sGame.bid + b - 1) / b * b;
+    }
+}
+
+/* Ergebnis auf die Liste schreiben. who = NUM_PL: eingepasst */
+static void
+WriteList(byte who)
+{
+    Entry *e = &sGame.list[sGame.done];
+    word   p;
+
+    e->who = who;
+    e->value = 0;
+    if (who < NUM_PL) {
+        e->value = sRes.won ? (sword) sRes.value : -2 * (sword) sRes.value;
+        sGame.score[who] += e->value;
+        if (sRes.won) sGame.won[who]++;
+        else sGame.lost[who]++;
+        if (sGame.tour) {           /* nach Seeger und Fabian */
+            sGame.score[who] += sRes.won ? 50 : -50;
+            if (!sRes.won) {
+                for (p = 0; p < NUM_PL; p++) if (p != who) sGame.score[p] += 40;
+            }
+        }
+    }
+    sGame.done++;
+}
+
+/* Platz von Spieler p, 1 = der beste; bei Gleichstand zaehlt die Zahl der
+ * gewonnenen Spiele */
+static word
+PlaceOf(word p)
+{
+    word q, n = 1;
+    for (q = 0; q < NUM_PL; q++) {
+        if (sGame.score[q] > sGame.score[p] ||
+            (sGame.score[q] == sGame.score[p] && sGame.won[q] > sGame.won[p])) n++;
+    }
+    return n;
+}
+
+/***********************************************************************
+ *              Geben und Ordnen
+ ***********************************************************************/
+
+/* Karten mischen und verteilen: jedem zehn, zwei in den Skat */
+static void
+DealCards(void)
+{
+    byte deck[NUM_CARDS], c;
+    word i, k, p;
+
+    for (i = 0; i < NUM_CARDS; i++) deck[i] = (byte) i;
+    for (i = NUM_CARDS - 1; i; i--) {
+        k = Rnd(i + 1);
+        c = deck[i];
+        deck[i] = deck[k];
+        deck[k] = c;
+    }
+    memset(&sGame.pl, 0, sizeof(Play));
+    memset(sGame.capt, 0, sizeof(sGame.capt));
+    for (p = 0; p < NUM_PL; p++) {
+        for (i = 0; i < 10; i++) sGame.pl.hand[p][i] = deck[p * 10 + i];
+        sGame.pl.n[p] = 10;
+        sGame.last[p] = NO_CARD;
+    }
+    sGame.skat[0] = deck[30];
+    sGame.skat[1] = deck[31];
+    sGame.pl.decl = NUM_PL;
+    sGame.bid = 0;
+    sGame.mods = 0;
+}
+
+/* Hand von Spieler p ordnen, wie man sie bei Spiel g haelt: links die
+ * Truempfe, dann die Farben, abwechselnd schwarz und rot */
+static void
+SortHand(word p, byte g)
+{
+    static const byte place[4] = { 0, 2, 1, 3 };        /* Karo Pik Herz Kreuz */
+    byte *h = sGame.pl.hand[p], c, old = tGame;
+    word  key[MAX_HAND], k, i, j;
+
+    SetTables(g);
+    for (i = 0; i < sGame.pl.n[p]; i++) {
+        c = h[i];
+        k = ((tGrp[c] == TRUMP) ? 4 : place[tGrp[c]]) * 16 + tOrd[c];
+        for (j = i; j && key[j - 1] < k; j--) {
+            key[j] = key[j - 1];
+            h[j] = h[j - 1];
+        }
+        key[j] = k;
+        h[j] = c;
+    }
+    if (old != 0xff) SetTables(old);
+}
+
+/***********************************************************************
+ *              Computer: Wie gut ist ein Blatt?
+ ***********************************************************************
+ * HandScore schaetzt die Gewinnaussicht eines Spiels aus zehn Karten. Die
+ * Gewichte stammen aus vielen tausend Probespielen am PC, siehe
+ * tools/lerne_gewichte.py. Das Ergebnis ist die logarithmische Chance
+ * mal 32: 0 = 50 %, 35 = 75 %, 70 = 90 %.
+ ***********************************************************************/
+
+#define NUM_FEAT    16
+/* Je Zeile ein Gewicht fuer jedes Merkmal. Zeile 0 .. 2: nach dem Druecken
+ * (Farbspiel, Grand, Null), 3 .. 5: vor dem Reizen */
+static const sword weights[6][NUM_FEAT] = {
+    { -180, 51, 58, 67, 73, 37, 28, 20, -12, -7, 23, -11, 33, -18, -43, 1 },
+    { -105, 58, 62, 67, 84, 0, 0, 0, -21, 11, 25, -6, 29, 6, -30, 1 },
+    { -21, 15, 14, 14, -18, -39, -50, -59, -9, 14, 2, -43, -67, 24, 0, 0 },
+    { -153, 40, 44, 52, 59, 29, 23, 15, -5, 16, 14, -2, 17, 13, -11, 2 },
+    { -126, 47, 50, 54, 67, 0, 0, 0, -7, 28, 17, 0, 19, 13, -8, 4 },
+    { -2, -4, 5, 2, -10, -14, -15, -15, -5, 17, -2, -23, -23, 27, 0, 0 }
+};
+/* ... und fuer jedes gedrueckte Auge */
+static const sword putWeight[2] = { 2, 3 };
+
+/* Merkmale eines Blatts h aus n Karten fuer Spiel g (Farbe oder Grand) */
+static void
+Features(const byte *h, word n, byte g, sbyte *f)
+{
+    word i, s, len[4];
+    byte have[4], r, m;
+
+    memset(f, 0, NUM_FEAT);
+    memset(have, 0, sizeof(have));
+    memset(len, 0, sizeof(len));
+    f[0] = 1;
+    for (i = 0; i < n; i++) {
+        s = SUIT(h[i]);
+        r = RANK(h[i]);
+        if (r == R_BUBE) {
+            f[1 + s]++;                         /* 1 .. 4 die Buben */
+            continue;
+        }
+        have[s] |= 1 << r;
+        len[s]++;
+    }
+    for (s = 0; s < 4; s++) {
+        m = have[s];
+        if (s == g) {
+            f[5] = (sbyte) len[s];              /* kleine Truempfe */
+            if (m & 0x40) f[6] = 1;             /* Trumpf-Ass */
+            if (m & 0x20) f[7] = 1;             /* Trumpf-Zehn */
+            continue;
+        }
+        if (!len[s]) {
+            f[8]++;                             /* Farbe fehlt */
+            continue;
+        }
+        if (m & 0x40) {
+            f[9]++;                             /* Ass */
+            if (m & 0x20) f[10]++;              /* ... mit Zehn */
+            if (len[s] > 2) f[11] += (sbyte) (len[s] - 2);      /* lang */
+        } else {
+            if (m & 0x20) f[len[s] > 1 ? 12 : 13]++;    /* Zehn besetzt, blank */
+            f[14] += (sbyte) ((len[s] > 2) ? 2 : len[s]);       /* Verlierer */
+            if (m & 0x10) f[15]++;              /* Koenig */
+        }
+    }
+}
+
+/* Merkmale fuer Null: In jeder Farbe ist die i-te Karte von unten sicher,
+ * wenn hoechstens 2 * i kleinere moeglich sind. */
+static void
+NullFeatures(const byte *h, word n, sbyte *f)
+{
+    static const byte nullOrd[8] = { 0, 1, 2, 5, 6, 3, 7, 4 };
+    byte have[4];
+    word i, s, o, k, bad, low;
+
+    memset(f, 0, NUM_FEAT);
+    memset(have, 0, sizeof(have));
+    f[0] = 1;
+    for (i = 0; i < n; i++) have[SUIT(h[i])] |= 1 << nullOrd[RANK(h[i])];
+    for (s = 0; s < 4; s++) {
+        if (!have[s]) {
+            f[1]++;
+            continue;
+        }
+        k = bad = 0;
+        low = 9;
+        for (o = 0; o < 8; o++) {
+            if (!(have[s] & (1 << o))) continue;
+            if (low == 9) low = o;
+            if (o > 2 * k) bad += o - 2 * k;
+            k++;
+        }
+        if (k == 1) f[2 + (low > 5 ? 5 : low)]++;       /* blanke Karte: 2 .. 7 */
+        else {
+            f[8] += (sbyte) (bad > 9 ? 9 : bad);        /* Luecken */
+            if (bad) f[9]++;
+            if (low == 1) f[10]++;                      /* die kleinste */
+            if (low == 2) f[11]++;
+            if (low > 2) f[12]++;
+            if (!bad) f[13]++;
+        }
+    }
+}
+
+/* first = noch ohne Skat (zehn Karten auf der Hand, vor dem Reizen),
+ * sonst nach dem Druecken; put = gedrueckte Augen */
+static sword
+HandScore(const byte *h, word n, byte g, Boolean first, word put)
+{
+    sbyte f[NUM_FEAT];
+    const sword *w = weights[(first ? 3 : 0) + (g == G_NULL ? 2 : g == G_GRAND ? 1 : 0)];
+    sword v = 0;
+    word  i;
+
+    if (g == G_NULL) NullFeatures(h, n, f);
+    else {
+        Features(h, n, g, f);
+        v = (sword) put * putWeight[g == G_GRAND];
+        if (g == G_GRAND) v -= 12;              /* etwas vorsichtiger */
+    }
+    for (i = 0; i < NUM_FEAT; i++) if (f[i]) v += w[i] * f[i];
+    return v;
+}
+
+static dword
+CardBits(const byte *h, word n)
+{
+    dword m = 0;
+    while (n--) m |= (dword) 1 << h[n];
+    return m;
+}
+
+/***********************************************************************
+ *              Gain
+ ***********************************************************************
+ * ZWECK:       Was bringt ein Spiel im Mittel auf der Liste?
+ * PARAMETER:   e       Aussicht aus HandScore
+ *              v       Spielwert
+ * RUECKGABE:   Punkte; gewonnen zaehlt v + 50, verloren -2 * v - 50, wie
+ *              bei der Turnierwertung
+ ***********************************************************************/
+static sword
+Gain(sword e, word v)
+{
+    /* Gewinnaussicht in Prozent fuer e = -128, -112 ... 128 */
+    static const byte percent[17] = {
+        2, 3, 5, 8, 12, 18, 27, 38, 50, 62, 73, 82, 88, 92, 95, 97, 98
+    };
+    word   i;
+    sdword c;
+
+    if (e < -128) e = -128;
+    if (e > 127) e = 127;
+    i = (word) (e + 128);
+    c = percent[i / 16] * (16 - i % 16) + percent[i / 16 + 1] * (i % 16);       /* 0 .. 1600 */
+    return (sword) ((c * (sdword) (v + 50) - (1600 - c) * (sdword) (2 * v + 50)) / 1600);
+}
+
+/***********************************************************************
+ *              MaxBid
+ ***********************************************************************
+ * RUECKGABE:   So hoch reizt der Computer mit der Hand von Spieler p;
+ *              0 = er passt sofort.
+ ***********************************************************************/
+static word
+MaxBid(word p, word lv)
+{
+    static const sbyte least[3] = { 12, -6, -6 };       /* je Spielstaerke */
+    const byte *h = sGame.pl.hand[p];
+    dword m = CardBits(h, 10);
+    word  best = 0, v;
+    byte  g;
+    sword e;
+
+    for (g = 0; g < NUM_GAMES; g++) {
+        e = HandScore(h, 10, g, TRUE, 0);
+        if (lv == LV_EASY) e += (sword) Rnd(41) - 20;   /* verschaetzt sich */
+        v = GameValue(m, g, 0);
+        /* Ein hohes Spiel darf auch niedriger gereizt werden */
+        while (v > best && Gain(e, v) < least[lv]) v = (v > baseVal[g] + 18) ? v - baseVal[g] : 0;
+        if (v > best) best = v;
+    }
+    return (best < 18) ? 0 : best;
+}
+
+/***********************************************************************
+ *              PlanGame
+ ***********************************************************************
+ * ZWECK:       Der Alleinspieler p hat den Skat aufgenommen und zwoelf
+ *              Karten: das beste Spiel und die zwei Karten zum Druecken
+ *              suchen.
+ * RUECKGABE:   das Spiel; *a, *b = Stellen der Karten, a < b
+ * VORGEHEN:    alle 66 Moeglichkeiten mal sechs Spiele bewerten; gezaehlt
+ *              wird, was dabei im Mittel auf der Liste steht.
+ ***********************************************************************/
+static byte
+PlanGame(word p, word *a, word *b)
+{
+    const byte *h = sGame.pl.hand[p];
+    byte    rest[10], g, best = 0;
+    word    i, j, k, n, v, val[NUM_GAMES], put;
+    sword   e, top = -32000;
+    dword   m = CardBits(h, 12);
+
+    *a = 0;
+    *b = 1;
+    for (g = 0; g < NUM_GAMES; g++) val[g] = GameValue(m, g, 0);
+    for (i = 0; i < 11; i++) {
+        for (j = i + 1; j < 12; j++) {
+            for (k = n = 0; k < 12; k++) if (k != i && k != j) rest[n++] = h[k];
+            put = PTS(h[i]) + PTS(h[j]);
+            for (g = 0; g < NUM_GAMES; g++) {
+                if (g != G_NULL && (RANK(h[i]) == R_BUBE || RANK(h[j]) == R_BUBE)) continue;
+                e = HandScore(rest, 10, g, FALSE, put);
+                v = val[g];
+                if (v < sGame.bid) {            /* ueberreizt! */
+                    if (g == G_NULL) continue;
+                    /* mit Schneider noch zu retten? */
+                    e -= (v + baseVal[g] >= sGame.bid) ? 90 : 300;
+                    v = sGame.bid;
+                }
+                e = Gain(e, v);
+                if (e > top) {
+                    top = e;
+                    best = g;
+                    *a = i;
+                    *b = j;
+                }
+            }
+        }
+    }
+    return best;
+}
+
+/* Spielt der Computer aus der Hand, ohne den Skat anzusehen? Nur bei sehr
+ * guten Karten. RUECKGABE: Spiel oder NO_CARD */
+static byte
+PlanHand(word p)
+{
+    const byte *h = sGame.pl.hand[p];
+    dword m = CardBits(h, 10);
+    byte  g, best = NO_CARD;
+    sword e, top = 105;
+
+    for (g = 0; g < NUM_GAMES; g++) {
+        e = HandScore(h, 10, g, FALSE, 4);
+        if (e > top && GameValue(m, g, MOD_HAND) >= sGame.bid) {
+            top = e;
+            best = g;
+        }
+    }
+    return best;
+}
+
+/***********************************************************************
+ *              Computer: Welche Karte?
+ ***********************************************************************/
+
+static byte    known[NUM_CARDS];    /* gefallen oder in der eigenen Hand */
+
+/* Kann Karte c in ihrer Farbe nicht mehr ueberboten werden? */
+static Boolean
+IsMaster(byte c)
+{
+    const byte *l = gList[tGrp[c]];
+
+    for (; *l != c; l++) if (!known[*l]) return FALSE;
+    return TRUE;
+}
+
+/* Null: der Alleinspieler will keinen Stich, die anderen wollen ihm einen
+ * geben. Bewertet Karte c, hoeher = besser. */
+static sword
+NullWorth(const Play *s, byte c)
+{
+    byte  p = s->cur, best;
+    sword o = tOrd[c];
+    word  b;
+    Boolean me = (p == s->decl), after;
+
+    if (!s->tn) {
+        if (me) return 40 - o * 4;
+        /* Gegner: klein herauskommen, nicht in seine Fehlfarbe */
+        return ((s->none[s->decl] >> tGrp[c]) & 1) ? 5 - o : 30 - o * 3;
+    }
+    b = BestOf(s->trick, s->tn);
+    best = s->trick[b];
+    if (me) {
+        if (Beats(c, best)) return 20 - o * 2;          /* moeglichst knapp */
+        return (tGrp[c] == tGrp[best]) ? 60 + o * 2 : 60 + o * 3;
+    }
+    after = (s->lead == s->decl || (s->tn == 2 && (s->lead + 1) % 3 == s->decl));
+    if (after) {                    /* er liegt schon im Stich */
+        if ((s->lead + b) % 3 == s->decl) {             /* ... und hat ihn: drunter */
+            return Beats(c, best) ? o : 40 + o;
+        }
+        return 20 + o;                                  /* Hohes abwerfen */
+    }
+    return (tGrp[c] == tGrp[best]) ? 40 - o * 2 : 20 + o;
+}
+
+/***********************************************************************
+ *              Worth
+ ***********************************************************************
+ * ZWECK:       Bewerten, wie gut es ist, jetzt Karte c zu spielen (Farbe
+ *              und Grand).
+ * PARAMETER:   mine    eigene Truempfe
+ *              out     Truempfe, die noch bei den anderen sein koennen
+ *              len     so viele Karten hat er in der Gruppe von c
+ ***********************************************************************/
+static sword
+Worth(const Play *s, byte c, word mine, word out, word len)
+{
+    byte    p = s->cur, best, w;
+    sword   v = PTS(c), pot, keep;
+    word    i, next;
+    Boolean trump = (tGrp[c] == TRUMP), me = (p == s->decl), top = IsMaster(c), mate;
+
+    /* Was die Karte spaeter noch wert waere */
+    keep = trump ? 4 + (sword) tOrd[c] : top ? 5 : 0;
+
+    if (!s->tn) {                                       /* ausspielen */
+        if (me) {
+            if (trump) {
+                if (!out) return 8 - v;                 /* aufheben */
+                if (top) return 60 - v;                 /* Truempfe ziehen */
+                return (mine > out / 2 + 1) ? 34 - 2 * v - (sword) tOrd[c] / 2 : 6 - v;
+            }
+            if (top) return (out ? 32 : 50) + v - (sword) len;
+            return 20 - 2 * v + (sword) len * 2;
+        }
+        if (trump) return -v - (sword) tOrd[c];
+        if ((s->none[s->decl] >> tGrp[c]) & 1) {        /* er wuerde stechen */
+            return (out ? 14 : 24) - 2 * v;
+        }
+        if (top) return 36 + v - 3 * (sword) len;
+        return 24 - 2 * v + ((s->none[3 - p - s->decl] & (1 << tGrp[c])) ? 5 : 0);
+    }
+
+    pot = 0;
+    for (i = 0; i < s->tn; i++) pot += PTS(s->trick[i]);
+    i = BestOf(s->trick, s->tn);
+    best = s->trick[i];
+    w = (byte) (s->lead + i);
+    if (w > 2) w -= 3;
+    mate = (!me && w != s->decl);                       /* der Partner hat ihn */
+
+    if (s->tn == 2) {                                   /* als Letzter */
+        if (Beats(c, best)) {
+            if (mate) return 2 * v - keep;              /* gehoert uns ohnehin */
+            return 2 * (pot + v) + 6 - keep;
+        }
+        if (mate) return 2 * v - ((top || trump) ? keep : 0);
+        return -2 * v - keep;
+    }
+
+    next = (p == 2) ? 0 : p + 1;                        /* einer kommt noch */
+    if (Beats(c, best)) {
+        if (mate && !IsMaster(best) && next == s->decl) return 4 + (top ? 2 * v : -v) - keep / 2;
+        if (mate) return v - keep;
+        if (!me && next != s->decl) return 2 * pot + v + 8 - keep;      /* Partner hinter mir */
+        if (top && (trump || !out || !((s->none[next] >> tGrp[c]) & 1))) return 2 * (pot + v) + 6 - keep;
+        return pot - v + 2 - keep;
+    }
+    if (mate) return IsMaster(best) && (tGrp[best] == TRUMP || !out) ? 2 * v - keep : v / 2 - keep;
+    if (!me && next != s->decl) return -v / 2 - keep;   /* vielleicht holt er ihn */
+    return -2 * v - keep;
+}
+
+/***********************************************************************
+ *              QuickCard
+ ***********************************************************************
+ * ZWECK:       Karte nach Faustregeln waehlen, fuer Spieler s->cur.
+ * RUECKGABE:   Stelle in seiner Hand
+ * HINWEIS:     Benutzt nur, was dieser Spieler auch wissen kann.
+ ***********************************************************************/
+static word
+QuickCard(const Play *s)
+{
+    byte        p = s->cur, c, lens[5];
+    const byte *h = s->hand[p];
+    word        i, n = s->n[p], pick = 0, out;
+    sword       v, top = -32000;
+
+    if (n == 1) return 0;
+    memcpy(known, s->gone, NUM_CARDS);
+    memset(lens, 0, sizeof(lens));
+    for (i = 0; i < n; i++) {
+        known[h[i]] = TRUE;
+        lens[tGrp[h[i]]]++;
+    }
+    out = 0;
+    for (i = 0; i < gLen[TRUMP]; i++) if (!known[gList[TRUMP][i]]) out++;
+    /* Haben beide anderen schon keinen Trumpf bedient? */
+    if ((s->none[p == 2 ? 0 : p + 1] & s->none[p ? p - 1 : 2]) & (1 << TRUMP)) out = 0;
+    for (i = 0; i < n; i++) {
+        c = h[i];
+        if (s->tn && tGrp[c] != tGrp[s->trick[0]] && lens[tGrp[s->trick[0]]]) continue;
+        v = (tGame == G_NULL) ? NullWorth(s, c) : Worth(s, c, lens[TRUMP], out, lens[tGrp[c]]);
+        if (v > top) {
+            top = v;
+            pick = i;
+        }
+    }
+    return pick;
+}
+
+/***********************************************************************
+ *              Der starke Computer: ausprobieren
+ ***********************************************************************
+ * Er verteilt die Karten, die er nicht kennt, zufaellig auf die anderen
+ * und spielt mit jeder erlaubten Karte das Spiel im Kopf zu Ende; alle
+ * ziehen dabei nach den Faustregeln. Nach vielen solchen Versuchen nimmt
+ * er die Karte, die im Mittel am besten war.
+ *
+ *  ThinkStart      beginnen
+ *  ThinkMore       ein Versuch mit jeder Karte
+ *  ThinkEnd        die beste Karte
+ *
+ * Wie viele Versuche es werden, richtet sich nach dem Rechner, siehe
+ * ComputerCard in sklogik.goh.
+ ***********************************************************************/
+
+static sdword  sum[MAX_HAND];           /* Ergebnis je Karte */
+static word    sTries;
+
+static void
+ThinkStart(void)
+{
+    memset(sum, 0, sizeof(sum));
+    sTries = 0;
+}
+
+/* Unbekannte Karten zufaellig verteilen. s = Spielstand aus Sicht von
+ * Spieler s->cur; danach steht dort eine moegliche Verteilung. */
+static void
+GuessHands(Play *s)
+{
+    byte    pool[NUM_CARDS], used[NUM_CARDS], me = s->cur, c, q;
+    word    n = 0, i, k, need, got, turn, tryNo;
+    Boolean open = (sGame.mods & MOD_OUVERT) != 0;
+
+    for (c = 0; c < NUM_CARDS; c++) used[c] = s->gone[c];
+    for (i = 0; i < s->n[me]; i++) used[s->hand[me][i]] = TRUE;
+    if (me == s->decl && !(sGame.mods & MOD_HAND)) used[sGame.skat[0]] = used[sGame.skat[1]] = TRUE;
+    if (open && me != s->decl) {
+        for (i = 0; i < s->n[s->decl]; i++) used[s->hand[s->decl][i]] = TRUE;
+    }
+    for (c = 0; c < NUM_CARDS; c++) if (!used[c]) pool[n++] = c;
+
+    for (tryNo = 0; tryNo < 6; tryNo++) {
+        for (i = n - 1; i && n; i--) {
+            k = Rnd(i + 1);
+            c = pool[i];
+            pool[i] = pool[k];
+            pool[k] = c;
+        }
+        memset(used, 0, sizeof(used));
+        got = 0;
+        for (turn = 1; turn < 3; turn++) {
+            q = (byte) ((me + ((tryNo & 1) ? 3 - turn : turn)) % 3);
+            if (open && q == s->decl) continue;
+            need = s->n[q];
+            for (i = k = 0; i < n && k < need; i++) {
+                if (used[i]) continue;
+                /* Wer eine Farbe nicht bedient hat, hat sie nicht. Im
+                 * letzten Versuch wird das nicht mehr beachtet. */
+                if (tryNo < 5 && ((s->none[q] >> tGrp[pool[i]]) & 1)) continue;
+                used[i] = TRUE;
+                s->hand[q][k++] = pool[i];
+            }
+            if (k < need) got = 1;
+        }
+        if (!got) break;
+    }
+}
+
+/* So gut ist das Ende s fuer den Alleinspieler */
+static sword
+Outcome(const Play *s)
+{
+    sword v = s->pts;
+
+    if (tGame == G_NULL) return s->tricks ? 0 : 100;
+    if (sGame.mods & MOD_SCHW) return (s->tricks == 10) ? 200 + v : v;
+    if (sGame.mods & MOD_SCHN) return (v >= 90) ? 200 + v : v;
+    return v + (v >= 61 ? 150 : 0) + (v >= 90 ? 25 : 0) + (v > 30 ? 25 : 0);
+}
+
+/* Von hier an alle nach den Faustregeln zu Ende spielen lassen */
+static sword
+TryOut(Play *s)
+{
+    for (;;) {
+        if (s->tn == 3) {
+            TakeTrick(s);
+            if (s->done == 10 || (tGame == G_NULL && s->tricks)) break;
+        }
+        PlayCard(s, QuickCard(s));
+    }
+    return Outcome(s);
+}
+
+static void
+ThinkMore(const Play *now)
+{
+    static Play deal, t;
+    word  i, n = now->n[now->cur];
+    sword v;
+
+    memcpy(&deal, now, sizeof(Play));
+    GuessHands(&deal);
+    for (i = 0; i < n; i++) {
+        if (!MayPlay(now, i)) continue;
+        memcpy(&t, &deal, sizeof(Play));
+        PlayCard(&t, i);
+        v = TryOut(&t);
+        sum[i] += (now->cur == now->decl) ? v : -v;
+    }
+    sTries++;
+}
+
+static word
+ThinkEnd(const Play *now)
+{
+    word   i, n = now->n[now->cur], pick = QuickCard(now);
+    sdword top;
+
+    if (sTries < 4) return pick;                /* zu wenig: Faustregel */
+    top = sum[pick] + (sdword) sTries;          /* bei Gleichstand die auch */
+    for (i = 0; i < n; i++) {
+        if (MayPlay(now, i) && sum[i] > top) {
+            top = sum[i];
+            pick = i;
+        }
+    }
+    return pick;
+}
+
+/* Kann Spieler s->cur nur eine Karte spielen? */
+static Boolean
+OnlyOne(const Play *s)
+{
+    word i, k = 0;
+    for (i = 0; i < s->n[s->cur]; i++) if (MayPlay(s, i)) k++;
+    return k < 2;
+}
+
+/* Der leichte Computer passt nicht immer auf: Jede vierte Karte zieht er
+ * aufs Geratewohl */
+static word
+EasyCard(const Play *s)
+{
+    word i;
+
+    if (Rnd(4)) return QuickCard(s);
+    do i = Rnd(s->n[s->cur]); while (!MayPlay(s, i));
+    return i;
+}
+
+/***********************************************************************
+ *              StartPlay
+ ***********************************************************************
+ * ZWECK:       Spiel sGame.game ist angesagt: Vorhand kommt heraus.
+ * VORAUSSETZUNG: sGame.pl.decl, .skat, .mods stehen fest
+ ***********************************************************************/
+static void
+StartPlay(void)
+{
+    Play *s = &sGame.pl;
+
+    SetTables(sGame.game);
+    s->tn = s->tricks = s->done = 0;
+    memset(s->gone, 0, sizeof(s->gone));
+    memset(s->none, 0, sizeof(s->none));
+    s->pts = PTS(sGame.skat[0]) + PTS(sGame.skat[1]);
+    sGame.own = CardBits(s->hand[s->decl], 10) | CardBits(sGame.skat, 2);
+    s->lead = s->cur = (byte) ((sGame.dealer + 1) % 3);
+}
+
+/* Ist das Spiel zu Ende? Null endet mit dem ersten Stich des Alleinspielers */
+static Boolean
+PlayOver(void)
+{
+    return sGame.pl.done == 10 || (sGame.game == G_NULL && sGame.pl.tricks);
+}
+
+#pragma code_seg()

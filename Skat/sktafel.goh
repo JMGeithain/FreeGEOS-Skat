@@ -1,0 +1,920 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  DATEI:     sktafel.goh  -  Seitentafel, Tafel, Sprechblasen
+ *
+ *  Alles mit Schrift zeichnet GEOS direkt, in der Systemschrift. Rechts
+ *  neben dem Tisch stehen die Mitspieler, das laufende Spiel, eine
+ *  Mitteilung, der Skatblock und vier Knoepfe. Die Tafel liegt auf dem
+ *  Tisch: Begruessung, Reizen, Ansage, Abrechnung, Statistik, Rueckseiten.
+ *
+ ***********************************************************************/
+
+#pragma code_seg("SideCode")
+
+/***********************************************************************
+ *              Farben
+ ***********************************************************************/
+
+/* Farbnamen: Index in colTab; ab CL_SEAT die Farben der Spieler (ihre
+ * Jacken) */
+#define CL_BLACK    0
+#define CL_WHITE    1
+#define CL_BAR      2           /* GEOS-Grau */
+#define CL_BARD     3           /* Schattenkante */
+#define CL_TITLE    4           /* Ueberschriften */
+#define CL_ACCENT   5           /* hervorgehobener Text */
+#define CL_ACTIVE   6           /* wer dran ist, gewaehlter Knopf */
+#define CL_READY    7           /* der Knopf, der weiterfuehrt */
+#define CL_BLOCK    8           /* Papier des Skatblocks */
+#define CL_LINE     9           /* ... und seine Linien */
+#define CL_SEAT     10
+#define NUM_CL      13
+
+#define P(r, g, b)  (40 + 36 * (r) + 6 * (g) + (b))     /* Farbwuerfel */
+
+/* Palettennummer: [0] mit 16 Farben, [1] mit mehr. CL_BAR entspricht C_GREY
+ * der eigenen Palette, siehe DrawOnGrey. */
+static const byte colTab[2][NUM_CL] = {
+    { C_BLACK, C_WHITE, C_LIGHT_GRAY, C_DARK_GRAY, C_BLUE, C_RED, C_WHITE, C_YELLOW,
+      C_WHITE, C_LIGHT_BLUE, C_GREEN, C_BLUE, C_RED },
+    { C_BLACK, C_WHITE, P(4,4,4), P(2,2,2), P(0,2,1), P(4,0,0), P(5,5,3), P(5,4,1),
+      P(5,5,4), P(3,4,5), P(0,3,1), P(1,2,4), P(3,0,1) }
+};
+
+static void
+Area(word c)
+{
+    GrSetAreaColor(curGs, CF_INDEX, colTab[sRgb != COL_16][c], 0, 0);
+}
+static void
+TextColor(word c)
+{
+    GrSetTextColor(curGs, CF_INDEX, colTab[sRgb != COL_16][c], 0, 0);
+}
+static void
+Fill(word c, sword l, sword t, sword r, sword b)
+{
+    if (l >= r || t >= b) return;
+    Area(c);
+    GrFillRect(curGs, l, t, r, b);
+}
+
+/***********************************************************************
+ *              Text
+ ***********************************************************************/
+
+static char  tBuf[140];                 /* hier werden Texte zusammengesetzt */
+static word  tLen;
+
+static void
+TNew(void)
+{
+    tLen = 0;
+    tBuf[0] = 0;
+}
+
+/* Text anhaengen */
+static void
+TStr(const char *s)
+{
+    while (*s && tLen < sizeof(tBuf) - 1) tBuf[tLen++] = *s++;
+    tBuf[tLen] = 0;
+}
+
+/* Zahl anhaengen */
+static void
+TNum(word v)
+{
+    char d[6];
+    word n = 5;
+
+    d[5] = 0;
+    do {
+        d[--n] = (char) ('0' + v % 10);
+        v /= 10;
+    } while (v);
+    TStr(d + n);
+}
+
+static sword fontDy;                    /* siehe Font() */
+
+/***********************************************************************
+ *              Font
+ ***********************************************************************
+ * ZWECK:       Schrift einstellen: die Systemschrift von GEOS (sFont,
+ *              normalerweise Berkeley), dieselbe wie in Menues und
+ *              Knoepfen.
+ * PARAMETER:   size  Punktgroesse beim kleinsten Massstab; sie waechst mit
+ *                    dem Fenster (sz)
+ *              bold  fett
+ * VORGEHEN:    Berkeley ist Punkt fuer Punkt gezeichnet und nur in den
+ *              Groessen aus sizes[] vorhanden. Genommen wird die groesste,
+ *              die nicht ueber die gewuenschte hinausgeht. fontDy rueckt den
+ *              Text um den halben Unterschied nach unten (TDraw), damit er
+ *              in seiner Zeile mittig bleibt.
+ ***********************************************************************/
+static void
+Font(word size, Boolean bold)
+{
+    static const byte sizes[] = { 18, 14, 12, 10, 9 };
+    word i, want = (word) Z(size);
+
+    for (i = 0; i < sizeof(sizes) - 1 && sizes[i] > want; i++) ;
+    fontDy = ((sword) want - (sword) sizes[i]) / 2;
+    GrSetFont(curGs, sFont, MakeWWFixed(sizes[i]));
+    GrSetTextStyle(curGs, bold ? TS_BOLD : 0, bold ? 0 : TS_BOLD);
+}
+
+/* tBuf zeichnen: ab x, um x zentriert oder bis x */
+#define AT_LEFT     0
+#define AT_MID      1
+#define AT_RIGHT    2
+static void
+TDraw(word how, sword x, sword y)
+{
+    sword w = (sword) GrTextWidth(curGs, tBuf, tLen);
+
+    if (how == AT_MID) x -= w / 2;
+    if (how == AT_RIGHT) x -= w;
+    GrDrawText(curGs, x, y + fontDy, tBuf, tLen);
+}
+
+/* tBuf kuerzen, bis er in die Breite passt */
+static void
+TFit(sword width)
+{
+    while (tLen > 1 && (sword) GrTextWidth(curGs, tBuf, tLen) > width) {
+        tBuf[--tLen] = 0;
+    }
+}
+
+/* Einen Text aus StringsUI zeichnen */
+static void
+TLine(word how, sword x, sword y, word col, optr text)
+{
+    TextColor(col);
+    TNew();
+    TStr(STR(text));
+    TDraw(how, x, y);
+}
+
+/* tBuf auf mehrere Zeilen verteilen, umgebrochen an Leerzeichen */
+static void
+TWrap(sword x, sword y, sword width, sword step, word lines)
+{
+    word a = 0, i, last;
+
+    while (a < tLen && lines--) {
+        last = 0;
+        for (i = a; i <= tLen; i++) {
+            if (i < tLen && tBuf[i] != ' ') continue;
+            if (last && (sword) GrTextWidth(curGs, tBuf + a, i - a) > width) break;
+            last = i;
+        }
+        GrDrawText(curGs, x, y + fontDy, tBuf + a, last - a);
+        a = last + 1;
+        y += step;
+    }
+}
+
+/* Kasten mit Kante wie die GEOS-Bedienelemente: raised = erhaben,
+ * sonst eingelassen; fill = Farbe innen */
+static void
+Bevel(sword l, sword t, sword r, sword b, Boolean raised, word fill)
+{
+    Fill(raised ? CL_WHITE : CL_BARD, l, t, r, b);
+    Fill(raised ? CL_BARD : CL_WHITE, l + 1, t + 1, r, b);
+    Fill(fill, l + 1, t + 1, r - 1, b - 1);
+}
+
+/***********************************************************************
+ *              Texte zum Spiel
+ ***********************************************************************/
+
+static const optr gameName[NUM_GAMES] = {
+    @StrKaro, @StrHerz, @StrPik, @StrKreuz, @StrGrand, @StrNull
+};
+
+/* "Kreuz Hand Schneider" an tBuf haengen */
+static void
+TGame(byte g, byte mods)
+{
+    TStr(STR(gameName[g]));
+    if (mods & MOD_HAND) TStr(STR(@StrHand));
+    if (mods & MOD_OUVERT) TStr(STR(@StrOuvert));
+    else if (mods & MOD_SCHW) TStr(STR(@StrSchwarz));
+    else if (mods & MOD_SCHN) TStr(STR(@StrSchneider));
+}
+
+/* Zahl mit Vorzeichen */
+static void
+TSigned(sword v, Boolean plus)
+{
+    if (v < 0) TStr("-");
+    else if (plus) TStr("+");
+    TNum((word) (v < 0 ? -v : v));
+}
+
+/***********************************************************************
+ *              Seitentafel
+ ***********************************************************************/
+
+/* Beschriftung der Knoepfe, Reihenfolge BTN_... */
+static const optr btnText[NUM_BTN] = { @StrLetzter, @StrOrdnen, @StrTipp, @StrNeu };
+
+/* Lage eines Knopfes: zwei Reihen zu zweit */
+static void
+BtnRect(word i, Box *b)
+{
+    sword w = (W - bW - Z(15)) / 2;
+
+    b->l = bW + Z(6) + (sword) (i & 1) * (w + Z(4));
+    b->r = b->l + w;
+    b->t = btnT + (sword) (i >> 1) * Z(18);
+    b->b = b->t + Z(16);
+}
+
+/* Knopf zeichnen: down = gedrueckt, can = benutzbar, fill = Farbe */
+static void
+PaintButton(const Box *b, Boolean down, Boolean can, word fill, Boolean bold)
+{
+    sword y = b->t + (b->b - b->t - Z(12)) / 2 + down;
+
+    Fill(CL_BLACK, b->l - 1, b->t - 1, b->r + 1, b->b + 1);
+    Bevel(b->l, b->t, b->r, b->b, !down, fill);
+    Font(10, bold);
+    if (!can) {
+        TextColor(CL_WHITE);
+        TDraw(AT_MID, (b->l + b->r) / 2 + 1, y + 1);
+    }
+    TextColor(can ? CL_BLACK : CL_BARD);
+    TDraw(AT_MID, (b->l + b->r) / 2 + down, y);
+}
+
+/* Zeile eines Mitspielers: Farbe, Name, Geber, Punkte */
+static void
+PaintRow(word p)
+{
+    sword   t = Z(3) + listH * (sword) p, l = bW + Z(4), r = W - Z(3), y, w;
+    Boolean on = (sActive == p), decl = (p == sGame.pl.decl && sPhase >= PH_SKAT);
+
+    Fill(on ? CL_ACTIVE : CL_BAR, l, t, r, t + listH - Z(1));
+    Fill(CL_BLACK, l + Z(3), t + (listH - Z(9)) / 2, l + Z(11), t + (listH - Z(9)) / 2 + Z(8));
+    Fill(CL_SEAT + p, l + Z(3) + 1, t + (listH - Z(9)) / 2 + 1,
+         l + Z(11) - 1, t + (listH - Z(9)) / 2 + Z(8) - 1);
+    y = t + (listH - Z(14)) / 2;
+    Font(10, TRUE);
+    TNew();
+    TSigned(sGame.score[p], FALSE);
+    TextColor(sGame.score[p] < 0 ? CL_ACCENT : CL_BLACK);
+    TDraw(AT_RIGHT, r - Z(4), y);
+    w = r - Z(38);
+    Font(10, FALSE);
+    if (p == sGame.dealer && sMode == M_GAME) {
+        TLine(AT_RIGHT, w, y, CL_BARD, @StrGeber);
+        w -= (sword) GrTextWidth(curGs, tBuf, tLen) + Z(4);
+    }
+    TextColor(decl ? CL_ACCENT : CL_BLACK);
+    Font(10, decl);
+    TNew();
+    TStr(sGame.name[p]);
+    TFit(w - l - Z(15));
+    TDraw(AT_LEFT, l + Z(15), y);
+}
+
+/* Was wird gespielt? y = Oberkante */
+static void
+PaintGameInfo(sword y)
+{
+    sword       l = bW + Z(7);
+    const Play *s = &sGame.pl;
+    word        i, all;
+
+    Fill(CL_BAR, bW + 2, y, W, y + Z(41));
+    Fill(CL_BARD, l, y, W - Z(7), y + 1);
+    Fill(CL_WHITE, l, y + 1, W - Z(7), y + 2);
+    y += Z(4);
+    if (sPhase >= PH_DECL && s->decl < NUM_PL) {
+        Font(12, TRUE);
+        TextColor(CL_TITLE);
+        TNew();
+        TGame(sGame.game, sGame.mods);
+        TFit(W - Z(6) - l);
+        TDraw(AT_LEFT, l, y);
+        Font(10, FALSE);
+        TextColor(CL_BLACK);
+        TNew();
+        TStr(sGame.name[s->decl]);
+        TStr(STR(@StrGereizt));
+        TNum(sGame.bid);
+        TDraw(AT_LEFT, l, y + Z(14));
+        TNew();
+        TStr(STR(@StrStich));
+        TNum(s->done < 10 ? s->done + 1 : 10);
+        if ((sOpts & OPT_COUNT) && sGame.game != G_NULL) {
+            /* Augen in den Stichen; der Skat bleibt geheim */
+            for (i = all = 0; i < NUM_CARDS; i++) if (sGame.capt[i]) all += PTS(i);
+            i = s->pts - PTS(sGame.skat[0]) - PTS(sGame.skat[1]);
+            TStr(STR(@StrAugen));
+            TNum(i);
+            TStr(" : ");
+            TNum(all - i);
+        }
+        TDraw(AT_LEFT, l, y + Z(25));
+        return;
+    }
+    Font(12, TRUE);
+    TextColor(CL_TITLE);
+    TNew();
+    TStr(STR(@StrSpielNr));
+    TNum(sGame.done < sGame.len ? sGame.done + 1 : sGame.len);
+    TStr(STR(@StrVon));
+    TNum(sGame.len);
+    TDraw(AT_LEFT, l, y);
+    if (sGame.bid) {
+        Font(10, FALSE);
+        TextColor(CL_BLACK);
+        TNew();
+        TStr(STR(@StrGebot));
+        TNum(sGame.bid);
+        TDraw(AT_LEFT, l, y + Z(14));
+    }
+}
+
+/***********************************************************************
+ *              PaintBlock
+ ***********************************************************************
+ * ZWECK:       Der Skatblock: je Spiel eine Zeile, beim Alleinspieler
+ *              steht sein neuer Punktestand. Passen nicht alle hinein,
+ *              sind die letzten zu sehen.
+ ***********************************************************************/
+static void
+PaintBlock(sword t, sword b)
+{
+    sword sum[NUM_PL], l = bW + Z(7), r = W - Z(7), x[4], y, step = Z(11);
+    word  i, p, rows, from;
+
+    Fill(CL_BAR, bW + 2, t, W, b);
+    t += Z(2);
+    b -= Z(5);
+    if (b - t < step * 2) return;
+    rows = (word) ((b - t - Z(2)) / step) - 1;
+    Fill(CL_BARD, l + 2, t + 2, r + 2, b + 2);          /* Schatten */
+    Fill(CL_BLACK, l, t, r, b);
+    Fill(CL_BLOCK, l + 1, t + 1, r - 1, b - 1);
+    x[0] = l + Z(20);
+    for (i = 1; i < 4; i++) x[i] = x[0] + (r - x[0]) * (sword) i / 3;
+    Font(9, TRUE);
+    for (p = 0; p < NUM_PL; p++) {
+        TNew();
+        TStr(sGame.name[p]);
+        TFit(x[p + 1] - x[p] - Z(4));
+        TextColor(CL_TITLE);
+        TDraw(AT_MID, (x[p] + x[p + 1]) / 2, t + Z(1));
+        sum[p] = 0;
+    }
+    Fill(CL_BLACK, l, t + step + Z(1), r, t + step + Z(1) + 1);
+    from = (sGame.done > rows) ? sGame.done - rows : 0;
+    y = t + step + Z(2);
+    Font(9, FALSE);
+    for (i = 0; i < from + rows; i++) {
+        if (i < sGame.done) {
+            p = sGame.list[i].who;
+            if (p < NUM_PL) sum[p] += sGame.list[i].value;
+            if (i < from) continue;
+            TNew();
+            TNum(i + 1);
+            TextColor(CL_BARD);
+            TDraw(AT_RIGHT, x[0] - Z(3), y);
+            TNew();
+            if (p < NUM_PL) {
+                TSigned(sum[p], FALSE);
+                TextColor(sGame.list[i].value < 0 ? CL_ACCENT : CL_BLACK);
+                TDraw(AT_RIGHT, x[p + 1] - Z(5), y);
+            } else TLine(AT_LEFT, x[0] + Z(4), y, CL_BARD, @StrPassen);
+        }
+        y += step;
+        if (y < b) Fill(CL_LINE, l + 1, y - 1, r - 1, y);
+    }
+    for (i = 0; i < 3; i++) Fill(CL_LINE, x[i], t + 1, x[i] + 1, b - 1);
+}
+
+/* Teile von SIDE_... neu zeichnen */
+static void
+PaintSide(word parts)
+{
+    word    i;
+    Box     b;
+    sword   l = bW + Z(7), y, y2;
+    Boolean can;
+
+    if (parts == SIDE_ALL) {
+        Fill(CL_BAR, bW, 0, W, H);
+        Fill(CL_BLACK, bW, 0, bW + 1, H);
+        Fill(CL_WHITE, bW + 1, 0, bW + 2, H);
+    }
+    for (i = 0; i < NUM_PL; i++) if (parts & (SIDE_ROW << i)) PaintRow(i);
+    y = Z(4) + listH * NUM_PL;
+    if (parts & SIDE_GAME) PaintGameInfo(y);
+    y += Z(42);
+    y2 = y + Z(41);
+    if (parts & SIDE_MSG) {
+        Fill(CL_BAR, bW + 2, y, W, y2);
+        TNew();
+        if (sMsgName) {
+            TStr(sMsgName);
+            TStr(" ");
+        }
+        if (sMsg) TStr(STR(sMsg));
+        if (sMsgNum) {
+            TStr(" ");
+            TNum(sMsgNum);
+        }
+        TextColor(sMsgLoud ? CL_ACCENT : CL_BLACK);
+        Font(12, sMsgLoud);
+        TWrap(l, y, W - Z(5) - l, Z(12), 3);
+    }
+    if (parts & SIDE_BLOCK) PaintBlock(y2, btnT - Z(1));
+    if (parts & SIDE_BTN) {
+        for (i = 0; i < NUM_BTN; i++) {
+            BtnRect(i, &b);
+            can = BtnCan(i);
+            TNew();
+            TStr(STR(btnText[i]));
+            PaintButton(&b, sBtn == i + 1, can, CL_BAR, FALSE);
+        }
+    }
+}
+
+/***********************************************************************
+ *              Sprechblasen
+ ***********************************************************************/
+
+/* Was Spieler p gerade sagt. Unter der Blase liegt schon Filz. */
+static void
+PaintBubble(word p)
+{
+    Box   b;
+    Point tip[3];
+    sword e = Z(5);
+    word  pass;
+
+    BubBox(p, &b);
+    for (pass = 0; pass < 2; pass++) {          /* 0 schwarzer Rand, 1 weiss */
+        Area(pass ? CL_WHITE : CL_BLACK);
+        if (p) {                                /* Zipfel nach oben */
+            tip[0].P_x = (p == 1) ? b.l + Z(5) : b.r - Z(5);
+            tip[0].P_y = b.t + pass * 2;
+            tip[1].P_x = (p == 1) ? b.l + Z(9) + pass : b.r - Z(18) + pass;
+            tip[2].P_x = (p == 1) ? b.l + Z(18) - pass : b.r - Z(9) - pass;
+            tip[1].P_y = tip[2].P_y = b.t + e + 2;
+            GrFillRoundRect(curGs, b.l + pass, b.t + e + pass, b.r - pass, b.b - pass, Z(7));
+        } else {                                /* ... nach links */
+            tip[0].P_x = b.l + pass * 2;
+            tip[0].P_y = b.b - Z(4);
+            tip[1].P_x = tip[2].P_x = b.l + e + 3;
+            tip[1].P_y = b.t + Z(6) + pass;
+            tip[2].P_y = b.b - Z(6) - pass;
+            GrFillRoundRect(curGs, b.l + e + pass, b.t + pass, b.r - pass, b.b - e - pass, Z(7));
+        }
+        GrFillPolygon(curGs, ODD_EVEN, tip, 3);
+    }
+    TNew();
+    if (bub[p].num == BUB_GAME) TGame(sGame.game, sGame.mods);
+    else if (bub[p].num) TNum(bub[p].num);
+    else TStr(STR(bub[p].text));
+    Font(12, TRUE);
+    TextColor(CL_BLACK);
+    if ((sword) GrTextWidth(curGs, tBuf, tLen) > b.r - b.l - Z(10)) Font(9, FALSE);
+    TFit(b.r - b.l - Z(8));
+    TDraw(AT_MID, (b.l + b.r + (p ? 0 : e)) / 2, b.t + (p ? e : 0) + Z(2));
+}
+
+/***********************************************************************
+ *              Tafel: Groesse und Knoepfe
+ ***********************************************************************
+ * BuildPanel legt fuer die jetzige Tafel fest, wo sie liegt (pn) und
+ * welche Knoepfe darauf sind (pb). Gezeichnet und angeklickt wird nach
+ * dieser Liste.
+ ***********************************************************************/
+
+typedef struct {
+    Box     b;
+    byte    id;                 /* PB_... */
+    byte    can, sel;           /* benutzbar, gewaehlt */
+    optr    text;
+} PBtn;
+#define MAX_PB  18
+static PBtn    pb[MAX_PB];
+static word    pbN;
+
+static PBtn *
+AddBtn(byte id, sword l, sword t, sword w, sword h, optr text)
+{
+    PBtn *q = &pb[pbN++];
+
+    SetBox(&q->b, l, t, w, h);
+    q->id = id;
+    q->can = TRUE;
+    q->sel = FALSE;
+    q->text = text;
+    return q;
+}
+
+/* Darf man das Spiel ansagen? Beim Druecken muessen zwei Karten liegen */
+static Boolean
+CanDeclare(void)
+{
+    return (sGame.mods & MOD_HAND) || (sGame.skat[0] != NO_CARD && sGame.skat[1] != NO_CARD);
+}
+
+/* Abstand der Rueckseiten zum Aussuchen, ein Vielfaches von 8 */
+#define BACK_STEP   ((smallW + Z(3) + 7) & ~7)
+
+static void
+BuildPanel(void)
+{
+    sword w = Z(320), h = Z(186), l, y, i, q;
+    PBtn *k;
+
+    pbN = 0;
+    if (sPanel == PN_BID || sPanel == PN_SKAT) {
+        w = Z(224);
+        h = Z(64);
+    } else if (sPanel == PN_DECL) {
+        w = Z(312);
+        h = Z(112);
+    } else if (sPanel == PN_LAST) {
+        w = Z(216);
+        h = smallH + Z(62);
+    } else if (sPanel == PN_BACKS) {
+        w = 8 * BACK_STEP + Z(24);
+        h = 2 * (smallH + Z(5)) + Z(50);
+    }
+    w = (w + 7) & ~7;
+    l = ((bW - w) / 2) & ~7;
+    y = (sPanel >= PN_BID) ? (rowB + handT - h) / 2 : (H - h) / 2;
+    if (l < 0) l = 0;
+    if (y < 0) y = 0;
+    SetBox(&pn, l, y, w, h);
+
+    switch (sPanel) {
+    case PN_BID:
+        q = (w - Z(36)) / 2;
+        AddBtn(PB_YES, l + Z(14), pn.b - Z(28), q, Z(19), bTurn ? @StrHalte : @StrSage);
+        AddBtn(PB_NO, l + Z(22) + q, pn.b - Z(28), q, Z(19), @StrPasse);
+        break;
+
+    case PN_SKAT:
+        q = (w - Z(36)) / 2;
+        AddBtn(PB_YES, l + Z(14), pn.b - Z(28), q, Z(19), @StrAufnehmen);
+        AddBtn(PB_NO, l + Z(22) + q, pn.b - Z(28), q, Z(19), @StrHandspiel);
+        break;
+
+    case PN_DECL:
+        q = (w - Z(22)) / 6;
+        for (i = 0; i < 6; i++) {               /* Kreuz zuerst */
+            byte g = (byte) (i < 4 ? 3 - i : i);
+            k = AddBtn((byte) (PB_GAME + g), l + Z(11) + i * q, y + Z(28), q - Z(3), Z(21),
+                       gameName[g]);
+            k->sel = (g == sGame.game);
+        }
+        q = (w - Z(22)) / 4;
+        for (i = 0; i < 3; i++) {
+            static const optr txt[3] = { @StrSchneider, @StrSchwarz, @StrOuvert };
+            k = AddBtn((byte) (PB_MOD + i), l + Z(11) + i * q, y + Z(54), q - Z(3), Z(17), txt[i]);
+            k->sel = (sGame.mods >> (i + 1)) & 1;
+            k->can = (sGame.game == G_NULL) ? (i == 2) : (sGame.mods & MOD_HAND) != 0;
+        }
+        k = AddBtn(PB_PLAY, l + Z(11) + 3 * q, y + Z(54), q - Z(3), Z(17), @StrAnsagen);
+        k->can = CanDeclare();
+        break;
+
+    case PN_BACKS:
+        for (i = 0; i < NUM_BACKS; i++) {
+            k = AddBtn((byte) (PB_BACK + i), ((l + Z(13)) & ~7) + (i & 7) * BACK_STEP,
+                       y + Z(29) + (i >> 3) * (smallH + Z(5)), smallW, smallH, @StrName);
+            k->sel = (i == sBack);
+        }
+        break;
+    }
+}
+
+/***********************************************************************
+ *              Tafel zeichnen
+ ***********************************************************************/
+
+/* Grundplatte wie ein GEOS-Dialog: erhabene graue Flaeche mit Kopfzeile;
+ * unten steht, was ein Klick bewirkt. tBuf = Ueberschrift */
+static void
+PanelFrame(optr foot)
+{
+    Fill(CL_BLACK, pn.l, pn.t, pn.r, pn.b);
+    Bevel(pn.l + 1, pn.t + 1, pn.r - 1, pn.b - 1, TRUE, CL_BAR);
+    Bevel(pn.l + 5, pn.t + 5, pn.r - 5, pn.b - 5, FALSE, CL_BAR);
+    Fill(CL_TITLE, pn.l + 6, pn.t + 6, pn.r - 6, pn.t + Z(23));
+    Font(12, TRUE);
+    TextColor(CL_WHITE);
+    TDraw(AT_MID, (pn.l + pn.r) / 2, pn.t + Z(8));
+    if (foot) TLine(AT_MID, (pn.l + pn.r) / 2, pn.b - Z(20), CL_ACCENT, foot);
+}
+static void
+PanelHead(optr head, optr foot)
+{
+    TNew();
+    TStr(STR(head));
+    PanelFrame(foot);
+}
+
+/* Alle Knoepfe der Tafel */
+static void
+PaintPanelButtons(void)
+{
+    word  i;
+    PBtn *q;
+
+    for (i = 0; i < pbN; i++) {
+        q = &pb[i];
+        TNew();
+        TStr(STR(q->text));
+        if (sPanel == PN_BID && q->id == PB_YES) TNum(bTurn ? sGame.bid : NextBid(sGame.bid));
+        PaintButton(&q->b, q->sel, q->can,
+                    q->sel ? CL_ACTIVE : (q->can && (q->id == PB_YES || q->id == PB_PLAY)) ? CL_READY : CL_BAR,
+                    q->sel || q->id == PB_YES || q->id == PB_PLAY);
+    }
+}
+
+/* Zahl mit Beschriftung davor, Statistik */
+static void
+StatLine(sword y, optr text, word v)
+{
+    Font(12, FALSE);
+    TLine(AT_LEFT, pn.l + Z(24), y, CL_BLACK, text);
+    TNew();
+    if (v) TNum(v);
+    else TStr("-");
+    TextColor(CL_ACCENT);
+    TDraw(AT_RIGHT, pn.r - Z(24), y);
+}
+
+/* "mit 2, Spiel 3, Hand 4 mal 12 = 48" in tBuf */
+static void
+TCount(void)
+{
+    word n = sRes.peaks + 1;
+
+    TNew();
+    if (sGame.game == G_NULL) {
+        TGame(G_NULL, sGame.mods);
+        TStr(" = ");
+        TNum(NullValue(sGame.mods));
+        return;
+    }
+#define STEP(cond, text) \
+    if (cond) { TStr(", "); TStr(STR(text)); TStr(" "); TNum(++n); }
+    TStr(STR(sRes.with ? @StrMit : @StrOhne));
+    TNum(sRes.peaks);
+    TStr(STR(@StrSpielZahl));
+    TNum(n);
+    STEP(sGame.mods & MOD_HAND, @StrHand);
+    STEP(sRes.schn || (sGame.mods & MOD_SCHN), @StrSchneider);
+    STEP(sGame.mods & MOD_SCHN, @StrAngesagt);
+    STEP(sRes.schw || (sGame.mods & MOD_SCHW), @StrSchwarz);
+    STEP(sGame.mods & MOD_SCHW, @StrAngesagt);
+    STEP(sGame.mods & MOD_OUVERT, @StrOuvert);
+    TStr(STR(@StrMal));
+    TNum(baseVal[sGame.game]);
+    TStr(" = ");
+    TNum(n * baseVal[sGame.game]);
+}
+
+/* Abrechnung nach jedem Spiel */
+static void
+PaintResult(void)
+{
+    sword l = pn.l + Z(16), r = pn.r - Z(16), y = pn.t + Z(29), x;
+    word  p, i;
+    byte  d = sGame.pl.decl;
+    Entry *e = &sGame.list[sGame.done - 1];
+
+    TNew();
+    if (d < NUM_PL) {
+        TStr(sGame.name[d]);
+        TStr(STR(sRes.won ? @StrGewinnt : @StrVerliert));
+        TGame(sGame.game, sGame.mods);
+    } else TStr(STR(@StrEingepasst));
+    PanelFrame(sGame.done < sGame.len ? @StrWeiter : @StrZumEnde);
+    if (d < NUM_PL) {
+        Font(12, TRUE);
+        TextColor(sRes.won ? CL_TITLE : CL_ACCENT);
+        TNew();
+        if (sGame.game != G_NULL) {
+            TNum(sGame.pl.pts);
+            TStr(" : ");
+            TNum(120 - sGame.pl.pts);
+            TStr(STR(@StrAugenWort));
+        } else TStr(STR(sRes.won ? @StrKeinStich : @StrEinStich));
+        TDraw(AT_LEFT, l, y);
+        Font(10, FALSE);
+        TextColor(CL_BLACK);
+        TCount();
+        TWrap(l, y + Z(15), r - l - 2 * smallW - Z(14), Z(11), 3);
+        x = y + Z(49);
+        if (sRes.over) {
+            TextColor(CL_ACCENT);
+            TNew();
+            TStr(STR(@StrUeberreizt));
+            TNum(sGame.bid);
+            TDraw(AT_LEFT, l, x);
+        } else if (!sRes.won) TLine(AT_LEFT, l, x, CL_ACCENT, @StrDoppelt);
+        for (i = 0; i < 2; i++) {               /* das lag im Skat */
+            DrawOnGrey(ON_CARD, sGame.skat[i], ((r - smallW - Z(4)) & ~7) - (sword) (1 - i) * ((smallW + Z(5)) & ~7), y);
+        }
+        Font(9, FALSE);
+    }
+    y = pn.b - Z(24) - 3 * Z(19);
+    Fill(CL_BARD, l, y - Z(3), r, y - Z(3) + 1);
+    Fill(CL_WHITE, l, y - Z(3) + 1, r, y - Z(3) + 2);
+    for (p = 0; p < NUM_PL; p++, y += Z(18)) {
+        Fill(CL_BLACK, l, y + Z(2), l + Z(9), y + Z(11));
+        Fill(CL_SEAT + p, l + 1, y + Z(2) + 1, l + Z(9) - 1, y + Z(11) - 1);
+        Font(12, p == d);
+        TextColor(CL_BLACK);
+        TNew();
+        TStr(sGame.name[p]);
+        TFit(Z(100));
+        TDraw(AT_LEFT, l + Z(16), y);
+        if (p == d) {
+            TextColor(e->value < 0 ? CL_ACCENT : CL_TITLE);
+            TNew();
+            TSigned(e->value, TRUE);
+            TDraw(AT_RIGHT, l + Z(190), y);
+        }
+        TextColor(CL_BLACK);
+        Font(12, TRUE);
+        TNew();
+        TSigned(sGame.score[p], FALSE);
+        TDraw(AT_RIGHT, r - Z(4), y);
+    }
+}
+
+/* Ansage: Spiel und Zusaetze waehlen; darunter, was es wert ist */
+static void
+PaintDeclare(void)
+{
+    sword   l = pn.l + Z(12), y = pn.b - Z(33);
+    word    v, n;
+    dword   m;
+    Boolean with;
+
+    PanelHead((sGame.mods & MOD_HAND) ? @StrAnsageHand :
+              CanDeclare() ? @StrAnsage : @StrDruecken, NullOptr);
+    PaintPanelButtons();
+    m = CardBits(sGame.pl.hand[0], sGame.pl.n[0]);      /* auch der Skat zaehlt */
+    for (n = 0; n < 2; n++) {
+        if (!(sGame.mods & MOD_HAND) && sGame.skat[n] != NO_CARD) m |= (dword) 1 << sGame.skat[n];
+    }
+    v = GameValue(m, sGame.game, sGame.mods);
+    Font(10, FALSE);
+    TNew();
+    if (sGame.game != G_NULL) {
+        n = Matadors(m, sGame.game, &with);
+        TStr(STR(with ? @StrMit : @StrOhne));
+        TNum(n);
+        TStr(": ");
+    }
+    TStr(STR(@StrMindestens));
+    TNum(v);
+    TextColor(CL_BLACK);
+    TDraw(AT_LEFT, l, y);
+    TNew();
+    TStr(STR(@StrDuHast));
+    TNum(sGame.bid);
+    if (v < sGame.bid) TStr(STR(@StrReichtNicht));
+    TextColor(v < sGame.bid ? CL_ACCENT : CL_BLACK);
+    TDraw(AT_LEFT, l, y + Z(12));
+}
+
+static void
+PaintPanel(void)
+{
+    static const optr help[4] = { @StrTitel1, @StrTitel2, @StrTitel3, @StrTitel4 };
+    sword mid, y, x;
+    word  i, k, place;
+
+    BuildPanel();
+    mid = (pn.l + pn.r) / 2;
+    y = pn.t + Z(29);
+    switch (sPanel) {
+    case PN_TITLE:
+        PanelHead(@StrWillkommen, @StrLos);
+        for (i = 0; i < NUM_PL; i++) {
+            DrawOnGrey(ON_PORT, SP_PORT + i * NUM_FACES + (i ? FACE_NORMAL : FACE_HAPPY),
+                       mid + Z(i ? (i == 1 ? -120 : 76) : -22), y);
+        }
+        Font(14, TRUE);
+        TLine(AT_MID, mid, y + Z(52), CL_TITLE, @StrTitel);
+        Font(12, FALSE);
+        for (i = 0; i < 4; i++) TLine(AT_MID, mid, y + Z(72 + 14 * i), CL_BLACK, help[i]);
+        break;
+
+    case PN_BID:
+        TNew();
+        if (sGame.bid || bTurn) {
+            TStr(sGame.name[bTurn ? bAsk : bHold]);
+            TStr(STR(bTurn ? @StrSagt : @StrHielt));
+            TNum(sGame.bid);
+        } else TStr(STR(@StrDuReizt));
+        PanelFrame(NullOptr);
+        PaintPanelButtons();
+        break;
+
+    case PN_SKAT:
+        TNew();
+        TStr(STR(@StrDuSpielst));
+        TNum(sGame.bid);
+        PanelFrame(NullOptr);
+        PaintPanelButtons();
+        break;
+
+    case PN_DECL:
+        PaintDeclare();
+        break;
+
+    case PN_RESULT:
+        PaintResult();
+        break;
+
+    case PN_OVER:                               /* alle nach ihrem Platz */
+        PanelHead(PlaceOf(0) == 1 ? @StrGewonnen : @StrEnde, @StrNochmal);
+        for (place = 1; place <= NUM_PL; place++) {
+            for (i = 0; i < NUM_PL; i++) {
+                if (PlaceOf(i) != place) continue;
+                DrawOnGrey(ON_PORT, SP_PORT + i * NUM_FACES + (place == 1 ? FACE_HAPPY : FACE_NORMAL),
+                           (pn.l + Z(18)) & ~7, y - Z(3));
+                Font(12, TRUE);
+                TextColor(place == 1 ? CL_ACCENT : CL_BLACK);
+                TNew();
+                TNum(place);
+                TStr(". ");
+                TStr(sGame.name[i]);
+                TDraw(AT_LEFT, pn.l + Z(72), y + Z(6));
+                TNew();
+                TSigned(sGame.score[i], FALSE);
+                TDraw(AT_RIGHT, pn.r - Z(24), y + Z(6));
+                Font(10, FALSE);
+                TextColor(CL_BLACK);
+                TNew();
+                TNum(sGame.won[i]);
+                TStr(STR(@StrSpieleGew));
+                TNum(sGame.lost[i]);
+                TStr(STR(@StrSpieleVerl));
+                TDraw(AT_LEFT, pn.l + Z(72), y + Z(21));
+                y += Z(45);
+            }
+        }
+        break;
+
+    case PN_LAST:
+        PanelHead(@StrLetzter, @StrZu);
+        x = (mid - (3 * smallW + Z(20)) / 2) & ~7;
+        for (i = 0; i < 3; i++) {
+            k = (sGame.lastLead + i) % 3;
+            DrawOnGrey(ON_CARD, sGame.last[k], x, y);
+            Font(10, k == sGame.lastWin);
+            TextColor(k == sGame.lastWin ? CL_ACCENT : CL_BLACK);
+            TNew();
+            TStr(sGame.name[k]);
+            TFit(smallW + Z(8));
+            TDraw(AT_MID, x + smallW / 2, y + smallH + Z(1));
+            x += (smallW + Z(12)) & ~7;
+        }
+        break;
+
+    case PN_BACKS:
+        PanelHead(@StrRueckseite, @StrWaehle);
+        for (i = 0; i < pbN; i++) DrawOnGrey(ON_BACK, i, pb[i].b.l, pb[i].b.t);
+        k = Z(1) + 1;                           /* roter Rahmen um die jetzige */
+        for (place = 0; place < k; place++) {
+            Box *q = &pb[sBack].b;
+            Area(CL_ACCENT);
+            GrSetLineColor(curGs, CF_INDEX, colTab[sRgb != COL_16][CL_ACCENT], 0, 0);
+            GrDrawRect(curGs, q->l - 1 - place, q->t - 1 - place, q->r + place, q->b + place);
+        }
+        break;
+
+    case PN_STAT:
+        PanelHead(@StrStatistik, @StrZu);
+        y += Z(4);
+        StatLine(y, @StrStSpiele, sStat.games);
+        StatLine(y + Z(18), @StrStSiege, sStat.wins);
+        StatLine(y + Z(36), @StrStWert, sStat.best);
+        StatLine(y + Z(54), @StrStListen, sStat.lists);
+        StatLine(y + Z(72), @StrStErster, sStat.first);
+        StatLine(y + Z(90), @StrStPunkte, sStat.score);
+        break;
+    }
+}
+
+#pragma code_seg()

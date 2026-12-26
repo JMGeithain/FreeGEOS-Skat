@@ -1,0 +1,39 @@
+SKAT HILFE  (Vorschlag, Text fr GeoWrite; Kontext "TOC")
+
+WORUM GEHT ES?
+Einer spielt allein gegen die beiden anderen. Wer das sein darf, entscheidet
+das Reizen. Der Alleinspieler gewinnt, wenn er mindestens 61 der 120 Augen
+bekommt.
+
+DIE KARTEN
+Trumpf sind immer die vier Buben: Kreuz, Pik, Herz, Karo. Beim Farbspiel
+kommt eine Farbe dazu. In jeder Farbe gilt: Ass, Zehn, K”nig, Dame, 9, 8, 7.
+Augen: Ass 11, Zehn 10, K”nig 4, Dame 3, Bube 2.
+
+REIZEN
+Einer sagt einen Wert, der andere h„lt ihn oder passt. Reize nur so hoch, wie
+dein Spiel wert ist. Der Tipp sagt dir, wie weit du gehen kannst.
+
+SPIELWERT
+Z„hl die Spitzen: Mit wie vielen Trmpfen von oben, oder ohne wie viele
+spielst du? Eins dazu fr das Spiel, je eins fr Hand, Schneider und Schwarz.
+Das Ganze mal Karo 9, Herz 10, Pik 11, Kreuz 12, Grand 24.
+Null z„hlt 23, Null Hand 35, Null ouvert 46, Null ouvert Hand 59.
+
+DRšCKEN UND ANSAGEN
+Nimm den Skat auf, leg zwei Karten weg und such dein Spiel aus. Oder spiel
+aus der Hand, ohne den Skat anzusehen: Dann darfst du auch Schneider, Schwarz
+und ouvert ansagen.
+
+SPIELEN
+Klick auf eine Karte. Die Farbe muss bedient werden; Karten, die nicht erlaubt
+sind, liegen im Schatten. Wer nicht bedienen kann, darf stechen oder abwerfen.
+
+NULL
+Der Alleinspieler darf keinen Stich bekommen. Es gibt keinen Trumpf, die Zehn
+steht zwischen 9 und Bube.
+
+DIE LISTE
+Gewonnen: der Spielwert kommt dazu. Verloren: das Doppelte geht ab. Bei der
+Turnierwertung nach Seeger und Fabian gibt es 50 Punkte fr jedes gewonnene
+Spiel, minus 50 fr jedes verlorene; dann bekommen die Gegner je 40.

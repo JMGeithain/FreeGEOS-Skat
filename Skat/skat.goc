@@ -1,0 +1,1341 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  DATEI:     skat.goc  -  Hauptdatei: Klassen, Oberflaeche, Nachrichten
+ *
+ *  Skat fuer einen Menschen und zwei Computer nach der Internationalen
+ *  Skatordnung: reizen, druecken, ansagen, spielen, eine Liste schreiben.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *  Figurenkarten und Rueckseiten: GeoDeck, Kartensatz von FreeGEOS
+ *
+ ***********************************************************************/
+
+/* So liest sich das Programm:
+ *   skat.goc      diese Datei: Klassen, Menues, Dialoge, globaler Zustand,
+ *                 ganz unten die Nachrichten (@method)
+ *   skregel.goh   Karten, Regeln, Spielwerte, Computergegner
+ *   sklogik.goh   Spielablauf und Eingaben
+ *   sklauf.goh    Aufteilung des Fensters, Bewegung der Karten
+ *   skbild.goh    was auf dem Tisch zu sehen ist
+ *   sktafel.goh   Seitentafel, Tafel, Sprechblasen
+ *   skmal.goh     Bilder im Speicher zusammensetzen, dazu skasm.h
+ *   skton.goh     die Klaenge
+ *   skdaten.goh, skbild1.goc, skbild2.goc   Farben und Bilder (erzeugt)
+ *   skicon.goh, sklogo.goh   Programmsymbol und Logo
+ *
+ * Ablauf: Solange sich etwas bewegt, schickt ein Zeitgeber dem Spielfeld
+ * SKField 30-mal je Sekunde MSG_SKF_TICK. Dort rechnet Step() (sklogik.goh)
+ * einen Schritt weiter, danach zeichnet DrawChanges() (skbild.goh) nur die
+ * Stellen neu, an denen sich etwas geaendert hat. Wartet das Spiel auf den
+ * Menschen, genuegt ein langsamer Takt.
+ *
+ * Groesse: Das Spielfeld W x H ist immer so gross wie die Ansicht. Aendert
+ * sie sich, teilt Layout() alles neu ein. Bilder, Schrift und Abstaende
+ * gibt es 1fach, 1,5fach und 2fach; Z(v) rechnet um. Die Karten sind 71 x
+ * 100 Punkte gross wie in GeoDeck, bei 2fach 107 x 150.
+ */
+
+@include <stdapp.goh>
+@include <Objects/helpCC.goh>
+#include <timer.h>
+#include <string.h>
+#include <input.h>
+#include <initfile.h>
+#include <sound.h>
+#include "skasm.h"
+
+/***********************************************************************
+ *              Konstanten
+ ***********************************************************************/
+
+#define HELP_FILE   "Skat Hilfe"            /* USERDATA\HELP */
+#define INI_CAT     "Skat"                  /* Abschnitt in GEOS.INI */
+
+#define MIN_W       600         /* kleinstes Spielfeld */
+#define MIN_H       364
+#define MAX_W       2000        /* groesstes: 16 * W muss in ein sword passen */
+#define MAX_H       1900
+#define SIDE_W      176         /* Seitentafel, 1fach */
+#define BUB_W       88          /* Sprechblase, 1fach */
+#define BUB_H       23
+
+/* Zeit: ein Schritt dauert 2 Ticks der GEOS-Uhr (60 je Sekunde) */
+#define STEP_TICKS  2
+#define SLOW_TICKS  8           /* Takt, wenn nur gewartet wird */
+#define MAX_CATCHUP 5           /* langsamer Rechner: so viele Schritte je
+                                 * Bild nachholen, darueber laeuft es langsamer */
+
+#define GAME_VERSION 1          /* Aufbau von Game (skregel.goh) */
+
+/* Spielzustand (sMode) */
+#define M_GAME      1
+#define M_OVER      2
+
+/* Abschnitte eines Spiels (sPhase), siehe sklogik.goh */
+#define PH_GATHER   0
+#define PH_DEAL     1
+#define PH_BID      2
+#define PH_SKAT     3
+#define PH_PRESS    4
+#define PH_DECL     5
+#define PH_PLAY     6
+#define PH_TRICK    7
+#define PH_COUNT    8
+#define PH_PASSED   9
+
+/* Tafel (sPanel). Ab PN_BID gehoert sie zum Spiel und verschwindet nur
+ * durch ihre Knoepfe; die anderen schliesst ein Klick. */
+#define PN_NONE     0
+#define PN_TITLE    1
+#define PN_RESULT   2
+#define PN_OVER     3
+#define PN_STAT     4
+#define PN_LAST     5           /* letzter Stich */
+#define PN_BACKS    6           /* Rueckseite aussuchen */
+#define PN_BID      7
+#define PN_SKAT     8
+#define PN_DECL     9
+
+/* Knoepfe auf der Tafel */
+#define PB_YES      1
+#define PB_NO       2
+#define PB_PLAY     3
+#define PB_GAME     10          /* + G_... */
+#define PB_MOD      20          /* + 0 Schneider, 1 Schwarz, 2 ouvert */
+#define PB_BACK     30          /* + Nummer der Rueckseite */
+
+/* Knoepfe in der Seitentafel; Druckknopf i hat in sBtn die Nummer i + 1 */
+#define BTN_LAST    0
+#define BTN_SORT    1
+#define BTN_HINT    2
+#define BTN_NEW     3
+#define NUM_BTN     4
+
+/* Mienen, Reihenfolge der Bilder SP_PORT */
+#define FACE_NORMAL 0
+#define FACE_BLINK  1
+#define FACE_HAPPY  2
+#define FACE_SAD    3
+#define FACE_THINK  4
+#define NUM_FACES   5
+
+/* Optionen: Bits von SKOptList und sOpts */
+#define OPT_SOUND   1
+#define OPT_FACES   2           /* Gesichter blinzeln */
+#define OPT_QUICK   4           /* schneller spielen */
+#define OPT_SHOW    8           /* verbotene Karten abdunkeln */
+#define OPT_COUNT   16          /* Augen mitzaehlen */
+
+/* Farben: Kennungen von SKColorList */
+#define COL_16      0
+#define COL_RGB     1           /* 256 Farben von GEOS, gerastert */
+#define COL_TRUE    2           /* eigene Palette, fuer 64K Farben und mehr */
+
+/* Klaenge, Index in sndTab (skton.goh) */
+#define SND_CARD    0
+#define SND_DROP    1
+#define SND_PICK    2
+#define SND_NO      3
+#define SND_TURN    4
+#define SND_BID     5
+#define SND_GAME    6
+#define SND_TRICK   7
+#define SND_HINT    8
+#define SND_WIN     9
+#define SND_LOSE    10
+#define SND_OVER    11
+#define NUM_SND     12
+
+/***********************************************************************
+ *              Klassen
+ ***********************************************************************/
+
+/* Prozess: Start, Ende und die Klaenge */
+@class SKProcessClass, GenProcessClass;
+    @message void MSG_SKP_SOUND(word snd);  /* Klang SND_... spielen */
+@endc;
+
+/* Inhalt der Ansicht: meldet neue Groessen, gibt Tasten an das Spielfeld */
+@class SKContentClass, VisContentClass;
+@endc;
+
+/* Das Spielfeld. Alle Menuepunkte schicken ihre Nachricht hierher;
+ * Handler ganz unten in dieser Datei. */
+@class SKFieldClass, VisClass;
+    @message void MSG_SKF_TICK();           /* vom Zeitgeber */
+    @message Boolean MSG_SKF_KEY(word character, word flags);
+    @message void MSG_SKF_ASK_NEW();        /* Dialog "Neue Liste" */
+    @message void MSG_SKF_START();          /* darin: Liste beginnen */
+    @message void MSG_SKF_HINT();           /* Tipp */
+    @message void MSG_SKF_SORT();           /* Hand ordnen */
+    @message void MSG_SKF_LAST();           /* letzter Stich */
+    @message void MSG_SKF_BACKS();          /* Rueckseite aussuchen */
+    @message void MSG_SKF_STAT();           /* Statistik */
+    @message void MSG_SKF_FULLSCREEN();     /* volle Fenstergroesse ein/aus */
+    @message void MSG_SKF_CLEAR_STAT();     /* Statistik loeschen */
+    @message (GEN_BOOLEAN_GROUP_APPLY_MSG) MSG_SKF_SET_OPTIONS;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_SKF_SET_COLORS;
+@endc;
+
+/* neverSaved: Der Prozess-Zustand wird nicht in eine Datei gesichert */
+@classdecl SKProcessClass, neverSaved;
+@classdecl SKContentClass;
+@classdecl SKFieldClass;
+
+/***********************************************************************
+ *              Programm, Symbol, Texte
+ ***********************************************************************/
+
+@start AppResource;
+
+@object GenApplicationClass SKApp = {
+    GI_visMoniker = list { @SKTextMoniker, @SKLargeIconMoniker,
+                           @SKSmallIconMoniker, @SKTinyIconMoniker,
+                           @SKMiniIconMoniker };
+    GI_comp = @SKPrimary;
+    gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_WINDOWS) = @SKPrimary;
+    ATTR_GEN_HELP_FILE = HELP_FILE;
+}
+
+@visMoniker SKTextMoniker = "Skat";
+
+@end AppResource;
+
+@start ICONRESOURCE, data;
+@include "skicon.goh"
+@include "sklogo.goh"
+@end ICONRESOURCE;
+
+/* Alle Texte im Spielfeld - im ResEdit uebersetzbar. Umlaute im
+ * GEOS-Zeichensatz als Oktalzahl: \212 = ae, \232 = oe, \237 = ue,
+ * \206 = Ue, \247 = scharfes s. */
+@start StringsUI, data;
+
+@chunk char StrName[]       = "Skat";
+/* Spiele und Zusaetze */
+@chunk char StrKaro[]       = "Karo";
+@chunk char StrHerz[]       = "Herz";
+@chunk char StrPik[]        = "Pik";
+@chunk char StrKreuz[]      = "Kreuz";
+@chunk char StrGrand[]      = "Grand";
+@chunk char StrNull[]       = "Null";
+@chunk char StrHand[]       = " Hand";
+@chunk char StrOuvert[]     = " ouvert";
+@chunk char StrSchneider[]  = " Schneider";
+@chunk char StrSchwarz[]    = " Schwarz";
+/* Seitentafel */
+@chunk char StrGeber[]      = "Geber";
+@chunk char StrGereizt[]    = ", gereizt bis ";
+@chunk char StrStich[]      = "Stich ";
+@chunk char StrAugen[]      = "   Augen ";
+@chunk char StrSpielNr[]    = "Spiel ";
+@chunk char StrVon[]        = " von ";
+@chunk char StrGebot[]      = "gereizt bis ";
+@chunk char StrPassen[]     = "eingepasst";
+@chunk char StrLetzter[]    = "Letzter Stich";
+@chunk char StrOrdnen[]     = "Ordnen";
+@chunk char StrTipp[]       = "Tipp";
+@chunk char StrNeu[]        = "Neue Liste";
+/* Sprechblasen */
+@chunk char StrBPasse[]     = "Passe.";
+@chunk char StrBJa[]        = "Ja!";
+/* Mitteilungen; vor manchen steht der Name des Spielers, nach manchen eine
+ * Zahl */
+@chunk char StrMischt[]     = "mischt und gibt.";
+@chunk char StrVorhand[]    = "sitzt in Vorhand. Es wird gereizt.";
+@chunk char StrSagtMsg[]    = "reizt";
+@chunk char StrSpieltAb[]   = "spielt allein. Gereizt bis";
+@chunk char StrDrueckt[]    = "sieht sich den Skat an.";
+@chunk char StrSpielt[]     = "hat angesagt.";
+@chunk char StrEingepasst[] = "Eingepasst: Niemand will spielen.";
+@chunk char StrLegWeg[]     = "Leg zwei Karten in den Skat und sag dein Spiel an.";
+@chunk char StrWasSpielst[] = "Handspiel: Was spielst du?";
+@chunk char StrZweiReichen[] = "Zwei reichen. Klick auf eine im Skat, um sie zur\237ckzunehmen.";
+@chunk char StrDran[]       = "ist dran.";
+@chunk char StrDuKommst[]   = "Du kommst heraus.";
+@chunk char StrDuGibZu[]    = "Du bist dran.";
+@chunk char StrMussKaro[]   = "Du musst Karo bedienen.";
+@chunk char StrMussHerz[]   = "Du musst Herz bedienen.";
+@chunk char StrMussPik[]    = "Du musst Pik bedienen.";
+@chunk char StrMussKreuz[]  = "Du musst Kreuz bedienen.";
+@chunk char StrMussTrumpf[] = "Du musst Trumpf bedienen.";
+@chunk char StrHatGewonnen[] = "hat gewonnen!";
+@chunk char StrHatVerloren[] = "hat verloren.";
+@chunk char StrTippReizen[] = "Tipp: Reize bis";
+@chunk char StrTippPassen[] = "Tipp: Mit diesem Blatt lieber passen.";
+@chunk char StrTippHand[]   = "Beim Handspiel bleibt der Skat liegen.";
+@chunk char StrTippDruecken[] = "Tipp: So w\237rde ich dr\237cken und spielen.";
+@chunk char StrTippKarte[]  = "Tipp: Spiel diese Karte.";
+/* Begruessung */
+@chunk char StrWillkommen[] = "Willkommen am Skattisch!";
+@chunk char StrTitel[]      = "Skat";
+@chunk char StrTitel1[]     = "Bruno (das bist du), Moritz und Eulalia";
+@chunk char StrTitel2[]     = "spielen nach den Regeln der Skatordnung.";
+@chunk char StrTitel3[]     = "Klick auf eine Karte, um sie auszuspielen,";
+@chunk char StrTitel4[]     = "oder zieh sie auf den Tisch.";
+@chunk char StrLos[]        = "Klick oder Leertaste: Los geht's!";
+/* Reizen */
+@chunk char StrDuReizt[]    = "Du reizt";
+@chunk char StrSagt[]       = " sagt ";
+@chunk char StrHielt[]      = " h\212lt ";
+@chunk char StrSage[]       = "Ich sage ";
+@chunk char StrHalte[]      = "Ja, ich halte ";
+@chunk char StrPasse[]      = "Passe";
+/* Skat und Ansage */
+@chunk char StrDuSpielst[]  = "Du spielst allein! Gereizt bis ";
+@chunk char StrAufnehmen[]  = "Skat aufnehmen";
+@chunk char StrHandspiel[]  = "Hand spielen";
+@chunk char StrDruecken[]   = "Leg zwei Karten in den Skat";
+@chunk char StrAnsage[]     = "Was spielst du?";
+@chunk char StrAnsageHand[] = "Handspiel: Was spielst du?";
+@chunk char StrAnsagen[]    = "Ansagen";
+@chunk char StrMindestens[] = "Spielwert mindestens ";
+@chunk char StrDuHast[]     = "Gereizt bis ";
+@chunk char StrReichtNicht[] = ": Das reicht nicht!";
+/* Abrechnung */
+@chunk char StrGewinnt[]    = " gewinnt ";
+@chunk char StrVerliert[]   = " verliert ";
+@chunk char StrAugenWort[]  = " Augen";
+@chunk char StrKeinStich[]  = "Kein einziger Stich!";
+@chunk char StrEinStich[]   = "Einen Stich bekommen.";
+@chunk char StrMit[]        = "mit ";
+@chunk char StrOhne[]       = "ohne ";
+@chunk char StrSpielZahl[]  = ", Spiel ";
+@chunk char StrAngesagt[]   = " angesagt";
+@chunk char StrMal[]        = " mal ";
+@chunk char StrUeberreizt[] = "\206berreizt! Gereizt bis ";
+@chunk char StrDoppelt[]    = "Verloren z\212hlt doppelt.";
+@chunk char StrWeiter[]     = "Klick: n\212chstes Spiel";
+@chunk char StrZumEnde[]    = "Klick: Wer hat gewonnen?";
+@chunk char StrEnde[]       = "Die Liste ist voll";
+@chunk char StrGewonnen[]   = "Du hast die Liste gewonnen!";
+@chunk char StrNochmal[]    = "Klick: neue Liste";
+@chunk char StrSpieleGew[]  = " Spiele gewonnen, ";
+@chunk char StrSpieleVerl[] = " verloren";
+/* Rueckseiten, Statistik */
+@chunk char StrRueckseite[] = "Kartenr\237ckseite";
+@chunk char StrWaehle[]     = "Klick auf die R\237ckseite, die dir gef\212llt";
+@chunk char StrZu[]         = "Klick: schlie\247en";
+@chunk char StrStatistik[]  = "Statistik";
+@chunk char StrStSpiele[]   = "Deine Alleinspiele";
+@chunk char StrStSiege[]    = "davon gewonnen";
+@chunk char StrStWert[]     = "H\232chster Spielwert";
+@chunk char StrStListen[]   = "Volle Listen";
+@chunk char StrStErster[]   = "davon als Erster";
+@chunk char StrStPunkte[]   = "Meiste Punkte einer Liste";
+/* Namen beim allerersten Start: Baer, Kater, Eule */
+@chunk char StrSpieler1[]   = "Bruno";
+@chunk char StrSpieler2[]   = "Moritz";
+@chunk char StrSpieler3[]   = "Eulalia";
+
+@end StringsUI;
+
+/* Farben und Bilder */
+@include "skdaten.goh"
+
+/***********************************************************************
+ *              Hauptfenster
+ ***********************************************************************/
+
+@start Interface;
+
+/* Laesst sich in der Groesse aendern und oeffnet sich maximiert (siehe
+ * MSG_GEN_PROCESS_OPEN_APPLICATION) */
+@object GenPrimaryClass SKPrimary = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GI_comp = @SKFileMenu, @SKGameMenu, @SKOptMenu, @SKView,
+              @SKAboutDialog, @SKNewDialog, @SKClearDialog;
+    HINT_SIZE_WINDOW_AS_DESIRED;
+    HINT_CENTER_WINDOW;
+    ATTR_GEN_HELP_CONTEXT = "TOC";
+}
+
+/* ---------- Datei (Beenden fuegt die UI selbst an) ---------- */
+
+@object GenInteractionClass SKFileMenu = {
+    GI_comp = @SKAboutTrigger;
+    GII_visibility = GIV_POPUP;
+    ATTR_GEN_INTERACTION_GROUP_TYPE = (GIGT_FILE_MENU);
+}
+@object GenTriggerClass SKAboutTrigger = {
+    GI_visMoniker = 'I', "Info \237ber Skat";
+    GTI_destination = @SKAboutDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+/* Info-Fenster wie bei Rechner, Metronom und Gipfelglueck */
+@object GenInteractionClass SKAboutDialog = {
+    GI_visMoniker = "Info \237ber Skat";
+    GI_comp = @SKAboutLine1, @SKAboutLine2, @SKAboutLogoGlyph,
+              @SKAboutLine4, @SKAboutLine5, @SKAboutOK;
+    GII_visibility = GIV_DIALOG;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+    HINT_MINIMUM_SIZE = { SST_PIXELS | 200, 0, 0 };     /* ganzer Titel */
+}
+@object GenGlyphClass SKAboutLine1 = { GI_visMoniker = "Skat"; }
+@object GenGlyphClass SKAboutLine2 = { GI_visMoniker = "Version 1.0"; }
+@object GenGlyphClass SKAboutLogoGlyph = { GI_visMoniker = list { @SKAboutLogo }; }
+@object GenGlyphClass SKAboutLine4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
+@object GenGlyphClass SKAboutLine5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
+/* VMO_CANCEL: auch Esc schliesst das Fenster */
+@object GenTriggerClass SKAboutOK = {
+    GI_visMoniker = @VMO_CANCEL, "OK";
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+/* ---------- Spiel ---------- */
+
+@object GenInteractionClass SKGameMenu = {
+    GI_visMoniker = 'S', "Spiel";
+    GI_comp = @SKNewTrigger, @SKHintTrigger, @SKSortTrigger, @SKLastTrigger,
+              @SKStatTrigger, @SKFullTrigger;
+    GII_visibility = GIV_POPUP;
+}
+@object GenTriggerClass SKNewTrigger = {
+    GI_visMoniker = 'N', "Neue Liste (N)";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_ASK_NEW;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+@object GenTriggerClass SKHintTrigger = {
+    GI_visMoniker = 'T', "Tipp (H)";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_HINT;
+}
+@object GenTriggerClass SKSortTrigger = {
+    GI_visMoniker = 'O', "Ordnen (O)";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_SORT;
+}
+@object GenTriggerClass SKLastTrigger = {
+    GI_visMoniker = 'L', "Letzter Stich (L)";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_LAST;
+}
+@object GenTriggerClass SKStatTrigger = {
+    GI_visMoniker = 'S', "Statistik (S)";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_STAT;
+}
+@object GenTriggerClass SKFullTrigger = {
+    GI_visMoniker = 'V', "Volle Fenstergr\232\247e ein/aus (V)";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_FULLSCREEN;
+}
+
+/* Dialog "Neue Liste". MSG_SKF_ASK_NEW fuellt ihn aus, MSG_SKF_START liest
+ * ihn. */
+@object GenInteractionClass SKNewDialog = {
+    GI_visMoniker = "Neue Liste";
+    GI_comp = @SKLenList, @SKLevelList, @SKTourList, @SKNames, @SKNewOK, @SKNewCancel;
+    GII_visibility = GIV_DIALOG;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+}
+@object GenItemGroupClass SKLenList = {
+    GI_visMoniker = "Spiele:";
+    GI_comp = @SKLen6, @SKLen12, @SKLen24, @SKLen36;
+    GIGI_selection = 12;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+}
+@object GenItemClass SKLen6 = { GI_visMoniker = "6";    GII_identifier = 6; }
+@object GenItemClass SKLen12 = { GI_visMoniker = "12";  GII_identifier = 12; }
+@object GenItemClass SKLen24 = { GI_visMoniker = "24";  GII_identifier = 24; }
+@object GenItemClass SKLen36 = { GI_visMoniker = "36";  GII_identifier = 36; }
+
+@object GenItemGroupClass SKLevelList = {
+    GI_visMoniker = "Gegner:";
+    GI_comp = @SKLevel0, @SKLevel1, @SKLevel2;
+    GIGI_selection = LV_MID;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+}
+@object GenItemClass SKLevel0 = { GI_visMoniker = "leicht";  GII_identifier = LV_EASY; }
+@object GenItemClass SKLevel1 = { GI_visMoniker = "mittel";  GII_identifier = LV_MID; }
+@object GenItemClass SKLevel2 = { GI_visMoniker = "stark";   GII_identifier = LV_HARD; }
+
+/* Turnier: nach Seeger und Fabian, siehe WriteList (skregel.goh) */
+@object GenItemGroupClass SKTourList = {
+    GI_visMoniker = "Wertung:";
+    GI_comp = @SKTour0, @SKTour1;
+    GIGI_selection = 0;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+}
+@object GenItemClass SKTour0 = { GI_visMoniker = "einfach";  GII_identifier = 0; }
+@object GenItemClass SKTour1 = { GI_visMoniker = "Turnier (Seeger-Fabian)";  GII_identifier = 1; }
+
+@object GenInteractionClass SKNames = {
+    GI_comp = @SKName1, @SKName2, @SKName3;
+    HINT_DRAW_IN_BOX;
+    HINT_RIGHT_JUSTIFY_CHILDREN;
+}
+@object GenTextClass SKName1 = {
+    GI_visMoniker = "Du (B\212r):";
+    GTXI_maxLength = NAME_LEN;
+    GTXI_attrs = @default | GTA_SINGLE_LINE_TEXT;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 14, 0, 0 };
+    HINT_DEFAULT_FOCUS;
+}
+@object GenTextClass SKName2 = {
+    GI_visMoniker = "Kater:";
+    GTXI_maxLength = NAME_LEN;
+    GTXI_attrs = @default | GTA_SINGLE_LINE_TEXT;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 14, 0, 0 };
+}
+@object GenTextClass SKName3 = {
+    GI_visMoniker = "Eule:";
+    GTXI_maxLength = NAME_LEN;
+    GTXI_attrs = @default | GTA_SINGLE_LINE_TEXT;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 14, 0, 0 };
+}
+@object GenTriggerClass SKNewOK = {
+    GI_visMoniker = "Liste beginnen";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_START;
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+@object GenTriggerClass SKNewCancel = {
+    GI_visMoniker = @VMO_CANCEL, "Abbrechen";
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+}
+
+/* ---------- Optionen ---------- */
+
+@object GenInteractionClass SKOptMenu = {
+    GI_visMoniker = 'O', "Optionen";
+    GI_comp = @SKBackTrigger, @SKOptList, @SKColorGroup, @SKClearTrigger;
+    GII_visibility = GIV_POPUP;
+}
+@object GenTriggerClass SKBackTrigger = {
+    GI_visMoniker = 'K', "Kartenr\237ckseite (R)";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_BACKS;
+}
+@object GenBooleanGroupClass SKOptList = {
+    GI_comp = @SKOptSound, @SKOptFaces, @SKOptShow, @SKOptCount, @SKOptQuick;
+    GBGI_selectedBooleans = OPT_SOUND | OPT_FACES | OPT_SHOW | OPT_COUNT;
+    GBGI_destination = @SKField;
+    GBGI_applyMsg = MSG_SKF_SET_OPTIONS;
+}
+@object GenBooleanClass SKOptSound = {
+    GI_visMoniker = 'T', "T\232ne (T)";
+    GBI_identifier = OPT_SOUND;
+}
+@object GenBooleanClass SKOptFaces = {
+    GI_visMoniker = 'G', "Gesichter blinzeln (G)";
+    GBI_identifier = OPT_FACES;
+}
+@object GenBooleanClass SKOptShow = {
+    GI_visMoniker = 'b', "Nicht erlaubte Karten abdunkeln";
+    GBI_identifier = OPT_SHOW;
+}
+@object GenBooleanClass SKOptCount = {
+    GI_visMoniker = 'A', "Augen mitz\212hlen";
+    GBI_identifier = OPT_COUNT;
+}
+@object GenBooleanClass SKOptQuick = {
+    GI_visMoniker = 'S', "Schneller spielen";
+    GBI_identifier = OPT_QUICK;
+}
+
+/* Farbsatz; beim ersten Start passend zum Bildschirm gewaehlt */
+@object GenInteractionClass SKColorGroup = {
+    GI_comp = @SKColorList;
+    GII_visibility = GIV_SUB_GROUP;
+}
+@object GenItemGroupClass SKColorList = {
+    GI_comp = @SKCol16, @SKColRGB, @SKColTrue;
+    GIGI_selection = COL_RGB;
+    GIGI_destination = @SKField;
+    GIGI_applyMsg = MSG_SKF_SET_COLORS;
+}
+@object GenItemClass SKCol16 = {
+    GI_visMoniker = '1', "16 Farben";
+    GII_identifier = COL_16;
+}
+@object GenItemClass SKColRGB = {
+    GI_visMoniker = '2', "256 Farben";
+    GII_identifier = COL_RGB;
+}
+@object GenItemClass SKColTrue = {
+    GI_visMoniker = 'E', "Echte Farben (ab 64K)";
+    GII_identifier = COL_TRUE;
+}
+@object GenTriggerClass SKClearTrigger = {
+    GI_visMoniker = 'l', "Statistik l\232schen";  /* "..." haengt GEOS an */
+    GTI_destination = @SKClearDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+/* Rueckfrage. "Abbrechen" ist vorgewaehlt und gilt auch bei Esc
+ * (VMO_CANCEL), damit Enter nicht aus Versehen loescht. */
+@object GenInteractionClass SKClearDialog = {
+    GI_visMoniker = "Statistik l\232schen";
+    GI_comp = @SKClearText, @SKClearYes, @SKClearNo;
+    GII_visibility = GIV_DIALOG;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+}
+@object GenGlyphClass SKClearText = {
+    GI_visMoniker = "Die Statistik wirklich l\232schen?";
+}
+@object GenTriggerClass SKClearYes = {
+    GI_visMoniker = "L\232schen";
+    GTI_destination = @SKField;  GTI_actionMsg = MSG_SKF_CLEAR_STAT;
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+}
+@object GenTriggerClass SKClearNo = {
+    GI_visMoniker = @VMO_CANCEL, "Abbrechen";
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+    HINT_DEFAULT_FOCUS;
+}
+
+/* ---------- Spielfeld ---------- */
+
+/* Fuellt das ganze Fenster, keine Bildlaufleisten; alle Tasten gehen an
+ * SKContent. Die Anfangsgroesse gilt fuer das nicht maximierte Fenster. */
+@object GenViewClass SKView = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GVI_content = @SKContent;
+    GVI_attrs = @default | GVA_FOCUSABLE | GVA_SEND_ALL_KBD_CHARS;
+    GVI_color = { C_DARK_GRAY, 0, 0, 0 };
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+    HINT_EXPAND_HEIGHT_TO_FIT_PARENT;
+    HINT_INITIAL_SIZE = { SST_PCT_OF_FIELD_WIDTH | PCT_75,
+                          SST_PCT_OF_FIELD_HEIGHT | PCT_70, 0 };
+    HINT_MINIMUM_SIZE = { SST_PIXELS | MIN_W, SST_PIXELS | MIN_H, 0 };
+    HINT_DEFAULT_FOCUS;
+    HINT_DEFAULT_TARGET;
+}
+
+@end Interface;
+
+/* Inhalt der Ansicht, immer so gross wie sie, mit dem Spielfeld als
+ * einzigem Kind */
+@start Content;
+
+@object SKContentClass SKContent = {
+    VCI_comp = @SKField;
+    VCNI_view = SKView;
+    VCNI_attrs = @default | VCNA_SAME_WIDTH_AS_VIEW | VCNA_SAME_HEIGHT_AS_VIEW;
+}
+@object SKFieldClass SKField = {
+}
+
+@end Content;
+
+/***********************************************************************
+ *              Globaler Zustand
+ ***********************************************************************/
+
+/* Orte auf dem Bild in 1/16 Bildpunkt, damit alles glatt laeuft */
+#define FIX(v)      ((sword) ((v) * 16))    /* Punkte -> 1/16 */
+#define PIX(v)      ((sword) ((v) >> 4))    /* 1/16 -> Punkte */
+
+/* Massstab: sz = 2, 3, 4 bedeutet 1fach, 1,5fach, 2fach */
+static sword   sz = 2;
+static FontID  sFont = FID_BERKELEY;    /* Systemschrift, siehe Font() */
+#define Z(v)        ((sword) ((sword) (v) * sz / 2))
+
+/* Groesse des Spielfelds und die Aufteilung daraus, siehe Layout */
+static sword   W = MIN_W, H = MIN_H;
+static sword   sLaidW, sLaidH;              /* dafuer wurde gerechnet, 0 = nie */
+static sword   bW;                          /* Breite des Tisches */
+static sword   bigW, bigH, smallW, smallH;  /* grosse und kleine Karte */
+static word    smallSize;                   /* kleine Karte, 256 = grosse */
+static sword   rowT, rowB;                  /* Zeile der Gegner */
+static sword   handT;                       /* eigene Hand, Oberkante */
+static sword   listH, btnT;                 /* Seitentafel: Zeilen, Knoepfe */
+
+/* Rechteck; rechts und unten gehoeren nicht mehr dazu */
+typedef struct {
+    sword l, t, r, b;
+} Box;
+#define OVERLAP(l1, t1, r1, b1, l2, t2, r2, b2) \
+    ((l1) < (r2) && (l2) < (r1) && (t1) < (b2) && (t2) < (b1))
+static Box     pn;                          /* die Tafel, siehe BuildPanel */
+
+/* Dreieckswelle: 0 .. amp .. 0 auf einem vollen Umlauf von turn */
+static sword
+Wave(word turn, sword amp)
+{
+    word v = turn >> 8;
+    return (sword) ((sdword) amp * (v < 128 ? v : 255 - v) / 128);
+}
+
+@include "skregel.goh"          /* hier steht auch sGame, der Spielstand */
+
+/* Einstellung fuer die naechste Liste */
+typedef struct {
+    byte    len, level, tour;
+    char    name[NUM_PL][NAME_LEN + 1];
+} Setup;
+static Setup   sSetup;
+
+typedef struct {
+    word    games, wins;                    /* Alleinspiele des Menschen */
+    word    best;                           /* hoechster Spielwert */
+    word    lists, first;                   /* volle Listen, davon Erster */
+    word    score;                          /* meiste Punkte */
+} Stat;
+static Stat    sStat;
+
+/* ---------- Ablauf ---------- */
+
+static byte    sMode = M_GAME;
+static byte    sPhase = PH_GATHER;
+static word    sPhaseT;                     /* Schritte seit Beginn der Phase */
+static word    sWait;                       /* Schritte seit der letzten Tat */
+static byte    sActive = NUM_PL;            /* wer dran ist, fuers Bild */
+static Boolean sThink;                      /* starker Computer denkt schon */
+static byte    sSort = G_GRAND;             /* Ordnung der Hand beim Reizen */
+static byte    bAsk, bHold;                 /* wer reizt, wer haelt */
+static Boolean bTurn;                       /* FALSE: bAsk ist dran */
+static byte    sSel = NO_CARD;              /* ausgewaehlte Handkarte */
+static byte    sHover = NO_CARD;            /* unter der Maus */
+static byte    sDrag = NO_CARD;             /* haengt an der Maus */
+static byte    sDownCard = NO_CARD;         /* mit der Maus angefasst */
+static sword   sDownX, sDownY, sGrabX, sGrabY;
+
+/* ---------- Karten auf dem Tisch ---------- */
+
+/* Karte Nummer c ist card[c]. Orte sind Mittelpunkte in 1/16 Punkt. */
+typedef struct {
+    /* So sieht sie gerade aus: */
+    sword   x, y;
+    word    size;               /* 256 = gross, smallSize = klein */
+    word    face;               /* 0 = verdeckt, 256 = offen */
+    sword   high;               /* Hoehe ueber dem Tisch, Punkte */
+    sbyte   ang;                /* Drehung */
+    byte    show;               /* FALSE: steckt im Stapel */
+    /* Bewegung, siehe Send und StepCard: */
+    byte    moving;
+    byte    slide;              /* rueckt nur, fliegt nicht */
+    byte    hide;               /* verschwindet am Ziel */
+    sword   t;                  /* Schritt; unter 0 = wartet noch */
+    word    dur;                /* so viele Schritte dauert sie */
+    sword   sx, sy, tx, ty;     /* von ... nach ... */
+    word    ssize, tsize, sface, tface;
+    sbyte   sang, tang;
+    byte    arc;                /* Flughoehe, Punkte */
+    sbyte   spin;               /* groesste Drehung unterwegs */
+    /* Zeichnen: */
+    byte    dirty;              /* neu zeichnen */
+    byte    shown;              /* steht in old auf dem Bildschirm */
+    Box     old;
+} Card;
+static Card    card[NUM_CARDS];
+static byte    order[NUM_CARDS];            /* Reihenfolge zum Zeichnen */
+static word    orderN;
+static byte    sBack;                       /* Rueckseite */
+static byte    sWon[NUM_PL];                /* gewonnene Karten je Spieler */
+static byte    sWonSeen[NUM_PL];            /* ... so sind sie gemalt */
+
+/* Spieler am Tisch */
+typedef struct {
+    byte    mood;               /* FACE_... */
+    word    t;                  /* so viele Schritte noch */
+    word    hop;                /* ... und so lange huepft er */
+    sword   up;                 /* Hoehe, Punkte */
+    word    cheer;              /* so lange hebt er das Glas */
+    sword   mug;                /* ... so hoch */
+    byte    dirty, mugDirty;
+} Face;
+static Face    face[NUM_PL];
+
+/* Sprechblasen */
+#define BUB_GAME    0xffff      /* num: das angesagte Spiel */
+typedef struct {
+    word    t;                  /* Schritte noch, 0 = keine */
+    word    num;                /* Zahl; 0 = Text */
+    optr    text;
+    byte    fresh;              /* neu zeichnen */
+} Bubble;
+static Bubble  bub[NUM_PL];
+
+/* Funken und Konfetti */
+#define NUM_BITS    30
+#define BIT_STAR    1
+#define BIT_PAPER   2
+typedef struct {
+    byte    kind;               /* 0 = frei */
+    byte    col;
+    sword   x, y, vx, vy;       /* 1/16 Punkt */
+    word    turn, spin;         /* Konfetti: Winkel; Funke: Alter, Dauer */
+    byte    shown;
+    Box     old;
+} Bit;
+static Bit     bits[NUM_BITS];
+
+/* ---------- Zeichnen ---------- */
+
+static GStateHandle curGs;                  /* hierhin malen alle Funktionen */
+static byte    sRgb = COL_RGB;              /* COL_... */
+static sword   orgX, orgY;                  /* Ecke des Spielfelds im Fenster */
+static Boolean sOpen;                       /* Fenster ist zu sehen */
+static Boolean sFull;                       /* beim naechsten Tick alles neu */
+static word    sSide;                       /* Teile der Seitentafel: */
+#define SIDE_MSG    2
+#define SIDE_BTN    4
+#define SIDE_GAME   8
+#define SIDE_BLOCK  16
+#define SIDE_ROW    32                      /* Spieler 0; << p fuer die anderen */
+#define SIDE_ROWS   (7 * SIDE_ROW)
+#define SIDE_ALL    0xffff
+
+/* ---------- Seitentafel, Tafel, Einstellungen ---------- */
+
+static byte    sPanel;                      /* PN_... */
+static Boolean sPanelNew;                   /* neu zeichnen */
+static const char *sMsgName;                /* Mitteilung: Name, Text, Zahl */
+static optr    sMsg;
+static word    sMsgNum;
+static Boolean sMsgLoud;                    /* hervorgehoben */
+static byte    sBtn;                        /* gedrueckter Knopf + 1 */
+static word    sQuiet;                      /* siehe Snd */
+static byte    sOpts = OPT_SOUND | OPT_FACES | OPT_SHOW | OPT_COUNT;
+
+/* ---------- Zeitgeber ---------- */
+
+static TimerHandle sTimer;
+static word    sTimerId;
+static Boolean sTimerOn;
+static Boolean sSlow;                       /* ... im langsamen Takt */
+static dword   sLast;                       /* TimerGetCount beim letzten Tick */
+static word    sAcc;                        /* noch nicht verbrauchte Ticks */
+
+/* Text aus StringsUI. Der Block ist gesperrt, solange das Programm laeuft
+ * (siehe MSG_GEN_PROCESS_OPEN_APPLICATION), darum gilt der Zeiger immer. */
+#define STR(o)      ((char *) LMemDeref(o))
+
+/* Funktionen, die schon weiter oben gebraucht werden */
+static Boolean BtnCan(word i);
+static void    PaintPanel(void);
+static void    PaintBubble(word p);
+static void    PaintSide(word parts);
+
+@include "skton.goh"
+@include "skmal.goh"
+@include "sklauf.goh"
+@include "skbild.goh"
+@include "sktafel.goh"
+@include "sklogik.goh"
+
+/***********************************************************************
+ *              Zeitgeber
+ ***********************************************************************/
+
+/* Naechsten Tick bestellen. Der Zeitgeber laeuft nur einmal ab und wird
+ * am Ende von MSG_SKF_TICK neu gestellt; so stauen sich auf langsamen
+ * Rechnern keine Nachrichten. Hat das Zeichnen schon einen Teil der Zeit
+ * verbraucht, kommt der naechste Tick entsprechend frueher. */
+static void
+ArmTimer(word ticks)
+{
+    if (!sTimerOn && sOpen) {
+        sTimerOn = TRUE;
+        sTimer = TimerStart(TIMER_EVENT_ONE_SHOT, @SKField,
+                            TimerGetCount() == sLast ? ticks : ticks - 1,
+                            MSG_SKF_TICK, 0, &sTimerId);
+    }
+}
+
+static void
+StopTimer(void)
+{
+    if (sTimerOn) {
+        TimerStop(sTimer, sTimerId);
+        sTimerOn = FALSE;
+        sSlow = FALSE;
+    }
+}
+
+/* Es gibt etwas zu tun: voller Takt, auch wenn die Uhr stand oder langsam
+ * ging. Die Zeit seit dem letzten Tick zaehlt dann nicht. */
+static void
+WakeUp(void)
+{
+    if (sSlow) StopTimer();
+    if (!sTimerOn) sLast = TimerGetCount();
+    ArmTimer(STEP_TICKS);
+}
+
+/***********************************************************************
+ *              Prozess: Start, Ende, Klang
+ ***********************************************************************/
+
+/* Einstellungen beim allerersten Start */
+static void
+DefaultSetup(void)
+{
+    static const optr names[NUM_PL] = { @StrSpieler1, @StrSpieler2, @StrSpieler3 };
+    word i;
+
+    sSetup.len = 12;
+    sSetup.level = LV_MID;
+    sSetup.tour = FALSE;
+    for (i = 0; i < NUM_PL; i++) {
+        strncpy(sSetup.name[i], STR(names[i]), NAME_LEN);
+        sSetup.name[i][NAME_LEN] = 0;
+    }
+}
+
+/* Passt der Eintrag aus der GEOS.INI? */
+static Boolean
+SetupOk(void)
+{
+    return sSetup.level <= LV_HARD && sSetup.len && sSetup.len <= MAX_LIST;
+}
+
+/***********************************************************************
+ *              MSG_GEN_PROCESS_OPEN_APPLICATION (SKProcessClass)
+ ***********************************************************************
+ * ZWECK:       Programmstart: Texte sperren, Einstellungen lesen,
+ *              Klaenge anmelden, Farben passend zum Bildschirm waehlen,
+ *              eine angefangene Liste fortsetzen, Fenster maximieren.
+ * AUFGERUFEN:  System beim Programmstart
+ * PARAMETER:   attachFlags, launchBlock, extraState (nicht benutzt)
+ ***********************************************************************/
+@method SKProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
+{
+    DisplayScheme ds;
+    word          w, dc;
+    Boolean       colKnown, full = TRUE;
+    dword         size;                 /* Systemgroesse, nicht benutzt */
+    TimerDateAndTime now;
+
+    MemLock(OptrToHandle(@StrName));
+    sFont = GrGetDefFontID(&size);
+    TimerGetDateAndTime(&now);          /* Zufall: Uhrzeit und Laufzeit */
+    sSeed = (TimerGetCount() + ((dword) now.TDAT_minutes << 16) +
+             ((dword) now.TDAT_seconds << 9) + now.TDAT_day) * 40503L + 1;
+
+    /* InitFileReadInteger gibt FALSE zurueck, wenn der Eintrag da ist */
+    if (!InitFileReadInteger(INI_CAT, "Optionen", &w)) sOpts = (byte) w;
+    if (!InitFileReadInteger(INI_CAT, "Vollbild", &w)) full = (w != 0);
+    colKnown = !InitFileReadInteger(INI_CAT, "Farben", &w) && w <= COL_TRUE;
+    if (colKnown) sRgb = (byte) w;
+    if (!InitFileReadInteger(INI_CAT, "Ordnung", &w) && w == G_NULL) sSort = G_NULL;
+    if (!InitFileReadInteger(INI_CAT, "Rueckseite", &w) && w < NUM_BACKS) sBack = (byte) w;
+    if (!ReadBlock("Statistik", &sStat, sizeof(sStat))) memset(&sStat, 0, sizeof(sStat));
+    if (!ReadBlock("Spieler", &sSetup, sizeof(sSetup)) || !SetupOk()) DefaultSetup();
+    SoundInit();
+
+    /* Der Bildschirm muss bekannt sein, bevor das Fenster aufgeht */
+    @call SKApp::MSG_GEN_APPLICATION_GET_DISPLAY_SCHEME(&ds);
+    dc = (ds.DS_displayType & DT_DISP_CLASS) >> DT_DISP_CLASS_OFFSET;
+    if (!colKnown) {
+        sRgb = (dc == DC_CF_RGB) ? COL_TRUE :
+               (dc == DC_COLOR_8 || dc == DC_GRAY_8) ? COL_RGB : COL_16;
+    }
+
+    if (!ResumeGame()) {
+        NewList();
+        sPanel = PN_TITLE;
+    }
+    if (full) @call SKPrimary::MSG_GEN_DISPLAY_SET_MAXIMIZED();
+
+    @callsuper();
+
+    @call SKColorList::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(sRgb, FALSE);
+    @call SKOptList::MSG_GEN_BOOLEAN_GROUP_SET_GROUP_STATE(sOpts, 0);
+}
+
+/***********************************************************************
+ *              MSG_GEN_PROCESS_CLOSE_APPLICATION (SKProcessClass)
+ ***********************************************************************
+ * ZWECK:       Programmende: Zeitgeber anhalten, Klaenge freigeben,
+ *              Einstellungen und eine angefangene Liste sichern.
+ * AUFGERUFEN:  System beim Programmende
+ * RUECKGABE:   MemHandle der Oberklasse
+ ***********************************************************************/
+@method SKProcessClass, MSG_GEN_PROCESS_CLOSE_APPLICATION
+{
+    StopTimer();
+    SoundExit();
+    /* Ist das Spiel schon abgerechnet, geht es mit dem naechsten weiter */
+    if (sPhase == PH_COUNT || sPhase == PH_PASSED) sGame.dealer = (byte) ((sGame.dealer + 1) % 3);
+    sGame.phase = sPhase;
+    InitFileWriteData(INI_CAT, "Partie", &sGame, sizeof(sGame));
+    InitFileWriteInteger(INI_CAT, "Optionen", sOpts);
+    InitFileWriteInteger(INI_CAT, "Ordnung", sSort);
+    InitFileWriteInteger(INI_CAT, "Rueckseite", sBack);
+    InitFileWriteInteger(INI_CAT, "Farben", sRgb);
+    InitFileWriteInteger(INI_CAT, "Vollbild",
+                         @call SKPrimary::MSG_GEN_DISPLAY_GET_MAXIMIZED() ? 1 : 0);
+    InitFileCommit();
+    MemUnlock(OptrToHandle(@StrName));
+    return @callsuper();
+}
+
+/* Klang spielen: hier im Prozess-Thread, dem die Klaenge gehoeren */
+@method SKProcessClass, MSG_SKP_SOUND
+{
+    PlaySound(snd);
+}
+
+/***********************************************************************
+ *              Inhalt der Ansicht: Groesse, Tastatur
+ ***********************************************************************/
+
+/* Groesse der Ansicht uebernehmen, in den erlaubten Grenzen */
+static void
+TakeSize(word w, word h)
+{
+    W = (w < MIN_W) ? MIN_W : (w > MAX_W) ? MAX_W : (sword) w;
+    H = (h < MIN_H) ? MIN_H : (h > MAX_H) ? MAX_H : (sword) h;
+    if (W == sLaidW && H == sLaidH) return;
+    Layout();
+}
+
+/* GEOS soll das Spielfeld in der neuen Groesse anordnen und zeichnen */
+static void
+FieldInvalid(void)
+{
+    @call SKField::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID | VOF_IMAGE_INVALID,
+                                        VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+/* Fenster geht auf oder bekommt eine andere Groesse */
+@method SKContentClass, MSG_META_CONTENT_VIEW_WIN_OPENED
+{
+    TakeSize(viewWidth, viewHeight);
+    @callsuper();
+    FieldInvalid();
+}
+@method SKContentClass, MSG_META_CONTENT_VIEW_SIZE_CHANGED
+{
+    TakeSize(viewWidth, viewHeight);
+    @callsuper();
+    FieldInvalid();
+}
+
+/* Taste gedrueckt oder losgelassen: ohne Alt/Strg zuerst dem Spielfeld
+ * anbieten. Was es nicht kennt, bekommt die Oberklasse (Menuekuerzel). */
+@method SKContentClass, MSG_META_KBD_CHAR
+{
+    if (!(flags & CF_STATE_KEY) &&
+        !((flags >> 8) & (SS_LALT | SS_RALT | SS_LCTRL | SS_RCTRL))) {
+        if (@call SKField::MSG_SKF_KEY(character, flags)) return;
+    }
+    @callsuper();
+}
+
+/***********************************************************************
+ *              Spielfeld (SKFieldClass): Fenster und Zeichnen
+ ***********************************************************************/
+
+@method SKFieldClass, MSG_VIS_RECALC_SIZE
+{
+    return MAKE_SIZE_DWORD(W, H);
+}
+
+/* Fenster geht auf: ab jetzt wird gezeichnet, die Uhr laeuft */
+@method SKFieldClass, MSG_VIS_OPEN
+{
+    @callsuper();
+    sOpen = TRUE;
+    WakeUp();
+    @call SKView::MSG_META_GRAB_FOCUS_EXCL();
+    @call SKView::MSG_META_GRAB_TARGET_EXCL();
+}
+
+/* Fenster geht zu oder wird zum Symbol: Uhr anhalten, Zeichenflaechen
+ * freigeben */
+@method SKFieldClass, MSG_VIS_CLOSE
+{
+    sOpen = FALSE;
+    StopTimer();
+    ArtFree();
+    CanvasFree();
+    @callsuper();
+}
+
+/* GEOS will einen Teil des Spielfelds neu gezeichnet haben */
+@method SKFieldClass, MSG_VIS_DRAW
+{
+    Rectangle mb;
+    word      i;
+
+    orgX = pself->VI_bounds.R_left;
+    orgY = pself->VI_bounds.R_top;
+    if (!sLaidW) return;
+    curGs = gstate;
+    GrSaveState(gstate);
+    GrApplyTranslation(gstate, MakeWWFixed(orgX), MakeWWFixed(orgY));
+    GrGetMaskBounds(gstate, &mb);       /* rechts/unten einschliesslich */
+    if (mb.R_right >= mb.R_left && mb.R_bottom >= mb.R_top) {
+        if (ArtInit()) ComposeAround(mb.R_left, mb.R_top, mb.R_right + 1, mb.R_bottom + 1);
+        if (sPanel) PaintPanel();
+        for (i = 0; i < NUM_PL; i++) if (bub[i].t) PaintBubble(i);
+        if (mb.R_right >= bW) PaintSide(SIDE_ALL);
+    }
+    GrRestoreState(gstate);
+    curGs = NullHandle;
+}
+
+/***********************************************************************
+ *              MSG_SKF_TICK (SKFieldClass)
+ ***********************************************************************
+ * ZWECK:       Der Herzschlag: das Spiel um die vergangene Zeit
+ *              weiterrechnen und das Geaenderte zeichnen.
+ * AUFGERUFEN:  Zeitgeber, siehe ArmTimer
+ * HINWEIS:     Bewegt sich nichts mehr, wird die Uhr nicht neu gestellt.
+ ***********************************************************************/
+@method SKFieldClass, MSG_SKF_TICK
+{
+    dword now = TimerGetCount();
+    word  n;
+
+    sTimerOn = FALSE;
+    sSlow = FALSE;
+    if (!sOpen || !sLaidW) return;
+
+    /* Aus der vergangenen Zeit werden Schritte. Langsame Rechner lassen
+     * Bilder aus, das Spiel bleibt gleich schnell. */
+    n = (now - sLast > 60) ? 60 : (word) (now - sLast);
+    sLast = now;
+    sAcc += n;
+    n = sAcc / STEP_TICKS;
+    sAcc -= n * STEP_TICKS;
+    if (n > MAX_CATCHUP) n = MAX_CATCHUP;
+    while (n--) Step();
+    DrawChanges();
+    n = Busy();
+    if (n) ArmTimer(n == 2 ? STEP_TICKS : SLOW_TICKS);
+    sSlow = (n == 1);
+}
+
+/***********************************************************************
+ *              Spielfeld: Maus und Tastatur
+ ***********************************************************************/
+
+/* Zeiger bewegt */
+@method SKFieldClass, MSG_META_PTR
+{
+    word old = sHover;
+
+    retVal->flags = MRF_PROCESSED;
+    MoveTo(xPosition - pself->VI_bounds.R_left, yPosition - pself->VI_bounds.R_top);
+    if (sHover != old || sDrag != NO_CARD) WakeUp();
+}
+
+/* Maustaste gedrueckt */
+@method SKFieldClass, MSG_META_START_SELECT
+{
+    retVal->flags = MRF_PROCESSED;
+    @send SKView::MSG_META_GRAB_FOCUS_EXCL();
+    /* Bei Knoepfen und Handkarten soll das Loslassen auf jeden Fall hier
+     * ankommen, auch neben dem Fenster */
+    if (PressAt(xPosition - pself->VI_bounds.R_left, yPosition - pself->VI_bounds.R_top)) {
+        @call SKField::MSG_VIS_GRAB_MOUSE();
+    }
+    WakeUp();
+}
+
+/* ... und losgelassen */
+@method SKFieldClass, MSG_META_END_SELECT
+{
+    retVal->flags = MRF_PROCESSED;
+    if (!sBtn && sDownCard == NO_CARD) return;
+    @call SKField::MSG_VIS_RELEASE_MOUSE();
+    ReleaseAt(xPosition - pself->VI_bounds.R_left, yPosition - pself->VI_bounds.R_top);
+    WakeUp();
+}
+
+static void
+Fullscreen(void)
+{
+    if (@call SKPrimary::MSG_GEN_DISPLAY_GET_MAXIMIZED()) {
+        @call SKPrimary::MSG_GEN_DISPLAY_SET_NOT_MAXIMIZED();
+    } else {
+        @call SKPrimary::MSG_GEN_DISPLAY_SET_MAXIMIZED();
+    }
+}
+
+/* Taste aus MSG_META_KBD_CHAR. RUECKGABE: TRUE = verbraucht.
+ * character: oberes Byte Zeichensatz (CS_CONTROL = Steuertaste) */
+@method SKFieldClass, MSG_SKF_KEY
+{
+    byte    c = (byte) character;
+    Boolean used = TRUE;
+
+    if (flags & CF_RELEASE) return FALSE;
+    if ((character >> 8) == CS_CONTROL && (c == VC_LEFT || c == VC_RIGHT)) {
+        MoveSel(c == VC_LEFT ? -1 : 1);         /* auch mit Wiederholung */
+        WakeUp();
+        return TRUE;
+    }
+    if (!(flags & CF_FIRST_PRESS)) return FALSE;
+    if ((character >> 8) == CS_CONTROL) {
+        switch (c) {
+        case VC_ENTER:  Confirm(); break;
+        case VC_UP:     if (sSel != NO_CARD) Confirm(); break;
+        case VC_DOWN:   Select(NO_CARD); break;
+        case VC_ESCAPE:
+            if (sPanel && sPanel < PN_BID) ClosePanel();
+            else if (sSel != NO_CARD) Select(NO_CARD);
+            else used = FALSE;
+            break;
+        case VC_F1:     HelpSendHelpNotification(HT_NORMAL_HELP, "TOC", HELP_FILE);
+                        break;
+        case VC_F2:     @send SKField::MSG_SKF_ASK_NEW(); break;
+        default:        used = FALSE;
+        }
+    } else {
+        switch (c) {
+        case ' ':       Confirm(); break;
+        case 'j': case 'J':
+            if (sPanel == PN_BID || sPanel == PN_SKAT) PanelButton(PB_YES);
+            break;
+        case 'p': case 'P':
+            if (sPanel == PN_BID || sPanel == PN_SKAT) PanelButton(PB_NO);
+            break;
+        case '1': case '2': case '3': case '4': case '5': case '6':
+            /* Ansage: 1 Kreuz, 2 Pik, 3 Herz, 4 Karo, 5 Grand, 6 Null */
+            if (sPanel == PN_DECL) PickGame((byte) (c < '5' ? '4' - c : c - '1'));
+            break;
+        case 'o': case 'O': SortNow(); break;
+        case 'h': case 'H': GiveHint(); break;
+        case 'l': case 'L': TogglePanel(PN_LAST); break;
+        case 'r': case 'R': TogglePanel(PN_BACKS); break;
+        case 's': case 'S': TogglePanel(PN_STAT); break;
+        case 'n': case 'N': @send SKField::MSG_SKF_ASK_NEW(); break;
+        case 'v': case 'V': Fullscreen(); break;
+        case 't': case 'T': case 'g': case 'G':
+            sOpts ^= (c == 't' || c == 'T') ? OPT_SOUND : OPT_FACES;
+            @call SKOptList::MSG_GEN_BOOLEAN_GROUP_SET_GROUP_STATE(sOpts, 0);
+            break;
+        default:        used = FALSE;
+        }
+    }
+    WakeUp();
+    return used;
+}
+
+/***********************************************************************
+ *              Spielfeld: Menues
+ ***********************************************************************/
+
+/* Nach einem Menuepunkt gehoert die Tastatur wieder dem Spielfeld */
+#define KEYS_BACK   @send SKView::MSG_META_GRAB_FOCUS_EXCL()
+
+/* Die Namensfelder im Dialog "Neue Liste" */
+static const optr nameField[NUM_PL] = { @SKName1, @SKName2, @SKName3 };
+
+/* Dialog mit den letzten Einstellungen fuellen und zeigen */
+@method SKFieldClass, MSG_SKF_ASK_NEW
+{
+    word i;
+    optr o;
+
+    for (i = 0; i < NUM_PL; i++) {
+        o = nameField[i];
+        @call o::MSG_VIS_TEXT_REPLACE_ALL_PTR(sSetup.name[i], 0);
+    }
+    @call SKLenList::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(sSetup.len, FALSE);
+    @call SKLevelList::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(sSetup.level, FALSE);
+    @call SKTourList::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(sSetup.tour, FALSE);
+    @call SKNewDialog::MSG_GEN_INTERACTION_INITIATE();
+}
+
+/***********************************************************************
+ *              MSG_SKF_START (SKFieldClass)
+ ***********************************************************************
+ * ZWECK:       "Liste beginnen": Dialog auslesen, Einstellungen sichern
+ *              und eine neue Liste anfangen.
+ * HINWEIS:     Ein leerer Name wird durch den Namen vom ersten Start
+ *              ersetzt.
+ ***********************************************************************/
+@method SKFieldClass, MSG_SKF_START
+{
+    static Setup old;
+    word i;
+    optr o;
+
+    old = sSetup;
+    DefaultSetup();
+    for (i = 0; i < NUM_PL; i++) {
+        o = nameField[i];
+        @call o::MSG_VIS_TEXT_GET_ALL_PTR(old.name[i]);
+        if (old.name[i][0]) strcpy(sSetup.name[i], old.name[i]);
+    }
+    sSetup.len = (byte) @call SKLenList::MSG_GEN_ITEM_GROUP_GET_SELECTION();
+    sSetup.level = (byte) @call SKLevelList::MSG_GEN_ITEM_GROUP_GET_SELECTION();
+    sSetup.tour = (byte) @call SKTourList::MSG_GEN_ITEM_GROUP_GET_SELECTION();
+    if (!SetupOk()) DefaultSetup();
+    InitFileWriteData(INI_CAT, "Spieler", &sSetup, sizeof(sSetup));
+    NewList();
+    KEYS_BACK;
+    WakeUp();
+}
+
+@method SKFieldClass, MSG_SKF_HINT
+{
+    GiveHint();
+    KEYS_BACK;
+    WakeUp();
+}
+
+@method SKFieldClass, MSG_SKF_SORT
+{
+    SortNow();
+    KEYS_BACK;
+    WakeUp();
+}
+
+@method SKFieldClass, MSG_SKF_LAST
+{
+    TogglePanel(PN_LAST);
+    KEYS_BACK;
+    WakeUp();
+}
+
+@method SKFieldClass, MSG_SKF_BACKS
+{
+    TogglePanel(PN_BACKS);
+    KEYS_BACK;
+    WakeUp();
+}
+
+@method SKFieldClass, MSG_SKF_STAT
+{
+    TogglePanel(PN_STAT);
+    KEYS_BACK;
+    WakeUp();
+}
+
+@method SKFieldClass, MSG_SKF_FULLSCREEN
+{
+    Fullscreen();
+    KEYS_BACK;
+}
+
+@method SKFieldClass, MSG_SKF_CLEAR_STAT
+{
+    memset(&sStat, 0, sizeof(sStat));
+    InitFileWriteData(INI_CAT, "Statistik", &sStat, sizeof(sStat));
+    InitFileCommit();
+    if (sPanel == PN_STAT) sPanelNew = TRUE;
+    WakeUp();
+}
+
+/* Schalter aus dem Menue Optionen */
+@method SKFieldClass, MSG_SKF_SET_OPTIONS
+{
+    sOpts = (byte) selectedBooleans;
+    DirtyHand();
+    sSide |= SIDE_GAME;
+    WakeUp();
+}
+
+/* Anderer Farbsatz: Mischtabelle neu laden, alles neu zeichnen */
+@method SKFieldClass, MSG_SKF_SET_COLORS
+{
+    sRgb = (byte) selection;
+    ArtFree();
+    sFull = TRUE;
+    WakeUp();
+}

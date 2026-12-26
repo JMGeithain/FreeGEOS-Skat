@@ -1,0 +1,526 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  DATEI:     sklauf.goh  -  Aufteilung und Bewegung der Karten
+ *
+ *  Die Regeln (skregel.goh) wissen nur, WO eine Karte ist: Hand, Skat,
+ *  Stich, gewonnene Stiche. Arrange() berechnet daraus fuer jede Karte
+ *  ihren Platz auf dem Tisch. Ist sie woanders, fliegt sie dorthin. So
+ *  genuegt es, den Spielstand zu aendern und Arrange() zu rufen; Geben,
+ *  Ausspielen, Einziehen und Ordnen bewegen sich dann von selbst.
+ *
+ ***********************************************************************/
+
+#pragma code_seg("MoveCode")
+
+/***********************************************************************
+ *              Plaetze auf dem Tisch
+ ***********************************************************************/
+
+static void
+SetBox(Box *b, sword l, sword t, sword w, sword h)
+{
+    b->l = l;
+    b->t = t;
+    b->r = l + w;
+    b->b = t + h;
+}
+
+/* Gesicht von Spieler p, ohne Huepfen: der Mensch unten links ueber seiner
+ * Hand, die anderen oben in den Ecken */
+static void
+PortBox(word p, Box *b)
+{
+    sword w = SPRW(SP_PORT), h = SPRH(SP_PORT);
+
+    SetBox(b, (p == 2) ? bW - rim - Z(5) - w : rim + Z(5), p ? rowT : handT - Z(4) - h, w, h);
+}
+
+/* Gewonnene Stiche von Spieler p */
+static void
+WonBox(word p, Box *b)
+{
+    Box f;
+
+    PortBox(p, &f);
+    if (!p) SetBox(b, f.r + Z(8), f.b - smallH, smallW, smallH);
+    else SetBox(b, (p == 1) ? f.l : f.r - smallW, rowB + Z(5), smallW, smallH);
+}
+
+/* Bierkrug */
+static void
+MugBox(word p, Box *b)
+{
+    Box   f;
+    sword w = SPRW(SP_MUG), h = SPRH(SP_MUG);
+
+    WonBox(p, &f);
+    SetBox(b, (p == 2) ? f.l - Z(6) - w : f.r + Z(6), f.b - h, w, h);
+}
+
+/* Sprechblase, neben oder unter dem Gesicht */
+static void
+BubBox(word p, Box *b)
+{
+    Box f;
+
+    PortBox(p, &f);
+    if (!p) SetBox(b, f.r + Z(4), f.t - Z(2), Z(BUB_W), Z(BUB_H));
+    else SetBox(b, (p == 1) ? f.r - Z(6) : f.l + Z(6) - Z(BUB_W), rowB + Z(1), Z(BUB_W), Z(BUB_H));
+    b->l &= ~7;                                 /* Raster von Compose */
+    b->r = b->l + (Z(BUB_W) & ~7);
+}
+
+/* Schild mit dem Spiel, beim Alleinspieler */
+static void
+BadgeBox(word p, Box *b)
+{
+    Box f;
+
+    PortBox(p, &f);
+    SetBox(b, (p == 2) ? f.l - Z(5) : f.r - Z(13), f.b - Z(19), Z(18), Z(20));
+}
+
+/* Skat: zwei kleine Karten oben in der Mitte */
+static void
+SkatBox(word i, Box *b)
+{
+    SetBox(b, bW / 2 + (i ? Z(2) : -Z(2) - smallW), rowT + (rowB - rowT - smallH) / 2,
+           smallW, smallH);
+}
+
+/* Karte von Spieler p im Stich: Mitte */
+static void
+TrickPos(word p, sword *x, sword *y)
+{
+    sword c = (rowB + handT) / 2, d = (handT - rowB - bigH) / 2;
+
+    if (d > bigH / 3) d = bigH / 3;
+    if (d < 0) d = 0;
+    *x = bW / 2;
+    *y = c + (p ? -d : d);
+    if (p == 1) *x -= bigW * 7 / 8;
+    if (p == 2) *x += bigW * 7 / 8;
+}
+
+/* Faecher eines Gegners: Mitte der ersten Karte und Abstand. open = die
+ * Karten liegen offen */
+static sword
+FanLeft(word p, Boolean open, sword *step)
+{
+    word  n = sGame.pl.n[p];
+    sword room, s = Z(10);
+    Box   f, k;
+
+    PortBox(p, &f);
+    SkatBox(0, &k);
+    room = (p == 1) ? k.l - Z(6) - f.r - Z(4) - smallW : 0;
+    if (p == 2) {
+        SkatBox(1, &k);
+        room = f.l - Z(4) - k.r - Z(6) - smallW;
+    }
+    if (open) s = smallW;
+    if (n > 1 && room / (sword) (n - 1) < s) s = room / (sword) (n - 1);
+    *step = s;
+    if (p == 1) return f.r + Z(4) + smallW / 2;
+    return f.l - Z(4) - smallW / 2 - s * (sword) (n ? n - 1 : 0);
+}
+
+/* Karten auf der Hand des Menschen: linke Kante der ersten und Abstand */
+static sword
+HandLeft(sword *step)
+{
+    word  n = sGame.pl.n[0];
+    sword s = bigW + Z(2), room = bW - 2 * rim - Z(4) - bigW;
+
+    if (n > 1 && room / (sword) (n - 1) < s) s = room / (sword) (n - 1);
+    *step = s;
+    return (bW - bigW - (n > 1 ? s * (sword) (n - 1) : 0)) / 2;
+}
+
+/***********************************************************************
+ *              Bewegung
+ ***********************************************************************/
+
+/* Von a nach b, t von d Schritten, mit sanftem Anfang und Ende */
+static sword
+Glide(sword a, sword b, word t, word d)
+{
+    sdword p = (sdword) t * 256 / d;
+    p = p * p / 256 * (768 - 2 * p) / 256;
+    return a + (sword) ((sdword) (b - a) * p / 256);
+}
+
+/* Wurfbahn: Hoehe h bei t von d Schritten */
+static sword
+Arc(sword h, word t, word d)
+{
+    return (sword) ((sdword) h * 4 * t * (d - t) / ((sdword) d * d));
+}
+
+/* Karte ohne Flug an ihr Ziel setzen */
+static void
+Settle(Card *k)
+{
+    k->x = k->tx;
+    k->y = k->ty;
+    k->size = k->tsize;
+    k->face = k->tface;
+    k->ang = k->tang;
+    k->moving = FALSE;
+    k->high = 0;
+    k->dirty = TRUE;
+    if (k->hide) k->show = FALSE;
+}
+
+/***********************************************************************
+ *              Send
+ ***********************************************************************
+ * ZWECK:       Karte c soll an die Stelle x, y (Mitte, Punkte).
+ * PARAMETER:   big, up     gross, offen
+ *              ang         so schief liegt sie dort, 256 = voller Kreis
+ *              hide        dort angekommen, verschwindet sie (im Stapel)
+ * HINWEIS:     Ist sie schon dort oder auf dem Weg, geschieht nichts.
+ ***********************************************************************/
+static void
+Send(byte c, sword x, sword y, Boolean big, Boolean up, sbyte ang, Boolean hide)
+{
+    Card *k = &card[c];
+    word  size = big ? 256 : smallSize, face = up ? 256 : 0;
+    sword dx, dy;
+
+    x = FIX(x);
+    y = FIX(y);
+    k->hide = (byte) hide;
+    if (k->tx == x && k->ty == y && k->tsize == size && k->tface == face && k->tang == ang) {
+        if (!k->moving && k->show == hide) {
+            k->show = !hide;
+            k->dirty = TRUE;
+        }
+        return;
+    }
+    k->sx = k->x;
+    k->sy = k->y;
+    k->ssize = k->size;
+    k->sface = k->face;
+    k->sang = k->ang;
+    k->tx = x;
+    k->ty = y;
+    k->tsize = size;
+    k->tface = face;
+    k->tang = ang;
+    if (!k->show && hide) {                     /* sieht man nicht: ohne Flug */
+        Settle(k);
+        return;
+    }
+    k->show = TRUE;
+    k->t = 0;
+    k->moving = TRUE;
+    k->dirty = TRUE;
+    dx = PIX(k->tx - k->sx);
+    dy = PIX(k->ty - k->sy);
+    if (dx < 0) dx = -dx;
+    if (dy < 0) dy = -dy;
+    /* kurze Wege in der Hand: nur ruecken, nicht fliegen */
+    k->slide = (size == k->ssize && face == k->sface && ang == k->sang && dy < Z(20));
+    k->dur = k->slide ? 7 : 13;
+    if (sOpts & OPT_QUICK) k->dur = k->slide ? 5 : 8;
+    k->arc = k->slide ? 0 : (byte) (Z(14) + (dx + dy) / 24);
+    k->spin = k->slide ? 0 : (sbyte) ((PIX(k->tx - k->sx) > 0) ? 9 : -9);
+}
+
+/***********************************************************************
+ *              Arrange
+ ***********************************************************************
+ * ZWECK:       Jeder Karte ihren Platz geben und die Reihenfolge zum
+ *              Zeichnen (order) neu aufstellen: was spaeter kommt, liegt
+ *              oben.
+ * AUFGERUFEN:  nach jeder Aenderung des Spielstands und der Auswahl
+ ***********************************************************************/
+static void
+Arrange(void)
+{
+    /* So schief werfen die drei ihre Karten hin */
+    static const sbyte tilt[NUM_PL] = { 2, -5, 4 };
+    const Play *s = &sGame.pl;
+    word    p, i, n;
+    sword   x, y, d, step;
+    byte    c;
+    Boolean open;
+    Box     b;
+
+    orderN = 0;
+    if (sPhase == PH_GATHER) {                  /* alle auf einen Haufen */
+        for (i = 0; i < NUM_CARDS; i++) {
+            order[orderN++] = (byte) i;
+            Send((byte) i, bW / 2, (rowB + handT) / 2, TRUE, FALSE, 0, TRUE);
+        }
+        return;
+    }
+    for (i = 0; i < NUM_CARDS; i++) {           /* gewonnene Stiche */
+        if (!sGame.capt[i]) continue;
+        WonBox(sGame.capt[i] - 1, &b);
+        order[orderN++] = (byte) i;
+        Send((byte) i, (b.l + b.r) / 2, (b.t + b.b) / 2, FALSE, FALSE, 0, TRUE);
+    }
+    for (i = 0; i < 2; i++) {
+        c = sGame.skat[i];
+        if (c == NO_CARD || sGame.capt[c]) continue;
+        SkatBox(i, &b);
+        order[orderN++] = c;
+        Send(c, (b.l + b.r) / 2, (b.t + b.b) / 2, FALSE, sPhase == PH_COUNT ||
+             (sPhase == PH_PRESS && !s->decl && !(sGame.mods & MOD_HAND)), 0, FALSE);
+    }
+    for (p = 1; p < NUM_PL; p++) {              /* Gegner: kleiner Faecher */
+        n = s->n[p];
+        open = sPhase == PH_COUNT ||
+               (p == s->decl && (sGame.mods & MOD_OUVERT) && sPhase >= PH_DECL);
+        x = FanLeft(p, open, &step);
+        for (i = 0; i < n; i++, x += step) {
+            c = s->hand[p][i];
+            order[orderN++] = c;
+            Send(c, x, (rowT + rowB) / 2, FALSE, open, 0, FALSE);
+        }
+    }
+    for (i = 0; i < s->tn; i++) {               /* der Stich */
+        p = (s->lead + i) % 3;
+        TrickPos(p, &x, &y);
+        order[orderN++] = s->trick[i];
+        Send(s->trick[i], x, y, TRUE, TRUE, tilt[p], FALSE);
+    }
+    x = HandLeft(&step) + bigW / 2;
+    y = handT + bigH / 2;
+    for (i = 0; i < s->n[0]; i++, x += step) {
+        c = s->hand[0][i];
+        order[orderN++] = c;
+        if (c == sDrag) continue;               /* haengt an der Maus */
+        d = (c == sSel) ? Z(12) : (c == sHover) ? Z(5) : 0;
+        Send(c, x, y - d, TRUE, TRUE, 0, FALSE);
+    }
+}
+
+/* Alle Karten sofort an ihren Platz (neue Fenstergroesse) */
+static void
+SettleAll(void)
+{
+    word i;
+
+    for (i = 0; i < NUM_CARDS; i++) card[i].show = FALSE;
+    Arrange();
+    for (i = 0; i < NUM_CARDS; i++) {
+        card[i].shown = FALSE;
+        Settle(&card[i]);
+    }
+    for (i = 0; i < orderN; i++) card[order[i]].show = !card[order[i]].hide;
+}
+
+/* Eine Karte einen Schritt weiterbewegen */
+static void
+StepCard(Card *k)
+{
+    word t, d = k->dur;
+
+    if (!k->moving) return;
+    k->t++;
+    if (k->t <= 0) return;                      /* wartet noch */
+    t = (word) k->t;
+    if (t == 1 && !k->slide) SndSoft(SND_CARD);
+    if (t >= d) {
+        Settle(k);
+        return;
+    }
+    k->dirty = TRUE;
+    k->x = Glide(k->sx, k->tx, t, d);
+    k->y = Glide(k->sy, k->ty, t, d);
+    k->high = Arc(k->arc, t, d);
+    k->size = (word) Glide((sword) k->ssize, (sword) k->tsize, t, d) + (word) Arc(k->arc, t, d);
+    k->face = (word) Glide((sword) k->sface, (sword) k->tface, t, d);
+    k->ang = (sbyte) (Glide(k->sang, k->tang, t, d) + Arc(k->spin, t, d));
+}
+
+/* Fliegt noch eine Karte? */
+static Boolean
+CardsMoving(void)
+{
+    word i;
+    for (i = 0; i < NUM_CARDS; i++) if (card[i].moving && !card[i].slide) return TRUE;
+    return FALSE;
+}
+
+/***********************************************************************
+ *              Funkeln und Konfetti
+ ***********************************************************************/
+
+/* n Funken im Umkreis von r Punkten um x, y */
+static void
+Sparkle(sword x, sword y, sword r, word n)
+{
+    Bit *c;
+
+    for (c = bits; c < bits + NUM_BITS && n; c++) {
+        if (c->kind) continue;
+        c->kind = BIT_STAR;
+        c->x = FIX(x - r + (sword) Rnd(r * 2 + 1));
+        c->y = FIX(y - r + (sword) Rnd(r * 2 + 1));
+        c->vx = 0;
+        c->vy = -Z(4);
+        c->turn = Rnd(8);                       /* Verzoegerung */
+        c->spin = 14 + Rnd(10);                 /* Lebensdauer */
+        n--;
+    }
+}
+
+/* Konfetti faellt ueber den ganzen Tisch */
+static void
+Confetti(void)
+{
+    Bit *c;
+
+    for (c = bits; c < bits + NUM_BITS; c++) {
+        if (c->kind) continue;
+        c->kind = BIT_PAPER;
+        c->col = (byte) Rnd(6);
+        c->x = FIX((sword) Rnd(bW - Z(8)));
+        c->y = -FIX((sword) Rnd(H / 2));        /* nach und nach */
+        c->vx = Z((sword) Rnd(33) - 16);
+        c->vy = Z(30 + Rnd(30));
+        c->turn = Rnd(32768U) * 2;
+        c->spin = 1800 + Rnd(4000);
+    }
+}
+
+static void
+StepBits(void)
+{
+    Bit *c;
+
+    for (c = bits; c < bits + NUM_BITS; c++) {
+        if (!c->kind) continue;
+        c->x += c->vx;
+        c->y += c->vy;
+        if (c->kind == BIT_STAR) {
+            if (++c->turn >= c->spin) c->kind = 0;
+            continue;
+        }
+        c->x += Wave(c->turn / 2, Z(40)) - Z(20);           /* schaukelt */
+        c->turn += c->spin;
+        if (c->y > FIX(H)) c->kind = 0;
+    }
+}
+
+/***********************************************************************
+ *              Gesichter und Bierkruege
+ ***********************************************************************/
+
+/* Spieler p zeigt n Schritte lang die Miene mood und huepft dabei */
+static void
+Mood(word p, byte mood, word n, Boolean hop)
+{
+    face[p].mood = mood;
+    face[p].t = n;
+    face[p].hop = hop ? n : 0;
+    face[p].dirty = TRUE;
+}
+
+/* Spieler p hebt sein Glas */
+static void
+Cheers(word p)
+{
+    face[p].cheer = 40;
+}
+
+static void
+StepFaces(void)
+{
+    word  p;
+    Face *f;
+    sword up;
+
+    for (p = 0; p < NUM_PL; p++) {
+        f = &face[p];
+        if (f->t) {
+            if (!--f->t) {
+                f->mood = FACE_NORMAL;
+                f->dirty = TRUE;
+            }
+        } else if ((sOpts & OPT_FACES) && Rnd(120) == 0) {
+            f->mood = FACE_BLINK;
+            f->t = 5;
+            f->dirty = TRUE;
+        }
+        up = 0;
+        if (f->hop) {
+            f->hop--;
+            up = Arc(Z(6), f->hop % 9, 9);
+        }
+        if (up != f->up) {
+            f->up = up;
+            f->dirty = TRUE;
+        }
+        up = 0;
+        if (f->cheer) {
+            f->cheer--;
+            up = Arc(Z(8), f->cheer % 20, 20);
+        }
+        if (up != f->mug) {
+            f->mug = up;
+            f->mugDirty = TRUE;
+        }
+    }
+}
+
+/***********************************************************************
+ *              Layout
+ ***********************************************************************
+ * ZWECK:       Alles nach der Fenstergroesse W x H einteilen: Massstab,
+ *              Tisch, Zeile der Gegner, Hand, Seitentafel. Fliegende
+ *              Karten springen dabei an ihr Ziel.
+ * AUFGERUFEN:  TakeSize und NewList
+ ***********************************************************************/
+static void
+Layout(void)
+{
+    word  i;
+    sword r, x, y;
+
+    sLaidW = W;
+    sLaidH = H;
+    i = sz;
+    sz = (W >= 1140 && H >= 728) ? 4 : (W >= 840 && H >= 546) ? 3 : 2;
+    if (i != sz) CanvasFree();                  /* der Kartenblock passt nicht mehr */
+
+    bigW = SPRW(SP_PAPER);
+    bigH = SPRH(SP_PAPER);
+    smallW = SPRW(SP_PAPER_S);
+    smallH = SPRH(SP_PAPER_S);
+    smallSize = (word) smallW * 256 / (word) bigW;
+
+    bW = (W - Z(SIDE_W)) & ~7;
+    rim = Z(7);
+    r = Z(14);                                  /* runde Ecken des Filzes */
+    cornerN = (word) r;
+    for (i = 0; i < cornerN; i++) {
+        y = r - (sword) i;
+        for (x = 0; (r - x) * (r - x) + y * y > r * r; x++) ;
+        corner[i] = (byte) x;
+    }
+
+    /* oben die Gegner, unten die Hand, dazwischen der Stich */
+    rowT = rim + Z(3);
+    y = SPRH(SP_PORT);
+    if (smallH > y) y = smallH;
+    rowB = rowT + y;
+    handT = H - rim - Z(2) - bigH;
+
+    /* Seitentafel: Spieler, Spiel, Mitteilung, Block, Knoepfe */
+    btnT = H - Z(18 * 2 + 3);
+    listH = Z(20);
+
+    for (i = 0; i < NUM_BITS; i++) bits[i].kind = bits[i].shown = 0;
+    sDrag = sDownCard = NO_CARD;
+    sTmpKey = 0xffff;
+    SettleAll();
+    sFull = TRUE;
+}
+
+#pragma code_seg()

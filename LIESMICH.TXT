@@ -1,0 +1,30 @@
+SKAT 1.0 FšR FREEGEOS
+=====================
+
+Skat fr einen Menschen und zwei Computer nach den Regeln der
+Internationalen Skatordnung: reizen, drcken, ansagen, spielen, eine Liste
+schreiben.
+
+INSTALLATION
+  SKAT.GEO in den Ordner WORLD der FreeGEOS-Installation kopieren und im
+  GeoManager "Skat" ”ffnen. SKATEC.GEO ist die Fehlerprf-Version.
+
+BEDIENUNG
+  Karte anklicken oder hochziehen      ausspielen, in den Skat drcken
+  Karte seitlich ziehen                Hand umordnen
+  Karte im Skat anklicken              zurcknehmen
+  Pfeile links/rechts, Eingabe         Karte w„hlen, spielen
+  J, P                                 ja (weiterreizen), passe
+  1 bis 6                              Kreuz, Pik, Herz, Karo, Grand, Null
+  O                                    Hand ordnen (Farbspiel / Null)
+  H, L, S                              Tipp, letzter Stich, Statistik
+  R                                    Kartenrckseite aussuchen
+  N oder F2                            neue Liste
+  T, G, V                              T”ne, Blinzeln, volle Fenstergr”áe
+
+GEOS.INI  [Skat]  Spielstand, Statistik, Namen, Rckseite, Optionen
+
+Figurenkarten und Rckseiten stammen aus GeoDeck, dem Kartensatz von FreeGEOS
+(Apache License 2.0).
+
+2026 (c) by M”llerjaner - Johannes M”ller, Syhra

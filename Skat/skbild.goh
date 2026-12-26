@@ -1,0 +1,540 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  DATEI:     skbild.goh  -  der Tisch und was darauf ist
+ *
+ *  Je Bild werden zuerst alle geaenderten Rechtecke gesammelt (Dirty);
+ *  sich ueberschneidende werden dabei zusammengefasst. Danach wird jedes
+ *  einmal im Speicher zusammengesetzt (Compose, skmal.goh) und gezeigt.
+ *
+ *  Der Tisch reicht von 0 bis bW in voller Hoehe. Rechts davon liegt die
+ *  Seitentafel, die GEOS direkt zeichnet (sktafel.goh), wegen der Schrift.
+ *  Dasselbe gilt fuer die Tafel und die Sprechblasen auf dem Tisch: Ihre
+ *  Rechtecke werden hier ausgespart (Hole).
+ *
+ ***********************************************************************/
+
+#pragma code_seg("DrawCode")
+
+#define IN_CANVAS(box) \
+    OVERLAP((box)->l, (box)->t, (box)->r, (box)->b, cvL, cvT, cvR, cvB)
+
+/***********************************************************************
+ *              Tisch
+ ***********************************************************************/
+
+/* Filz im Holzrahmen: innen faellt oben und links ein Schatten darauf, ein
+ * goldener Faden laeuft ringsum, in der Mitte ist ein Kranz eingestickt */
+static void
+PaintCloth(void)
+{
+    sword e = Z(1), i, q, n = Z(4);
+
+    TableBox(cvL, cvT, cvR, cvB);
+    ShadeBox(0, 0, bW, e, LIT1);                        /* Kanten des Rahmens */
+    ShadeBox(0, 0, e, H, LIT1);
+    ShadeBox(0, H - e, bW, H, DIM3);
+    ShadeBox(bW - e, 0, bW, H, DIM3);
+    if (cvL < rim + Z(16) || cvT < rim + Z(16) || cvR > bW - rim - Z(16) || cvB > H - rim - Z(16)) {
+        for (i = cvT; i < cvB; i++) {
+            q = CornerAt(i);
+            if (q == 0x3fff) continue;
+            if (i < rim + n) {                          /* oben die ganze Zeile */
+                ShadeBox(rim + q, i, bW - rim - q, i + 1, (i < rim + Z(2)) ? DIM3 : DIM2);
+            } else {
+                ShadeBox(rim + q, i, rim + q + Z(2), i + 1, DIM3);
+                ShadeBox(rim + q + Z(2), i, rim + q + n, i + 1, DIM2);
+            }
+            ShadeBox(bW - rim - q, i, bW - rim - q + e, i + 1, LIT1);
+        }
+        ShadeBox(rim + (sword) cornerN, H - rim, bW - rim - (sword) cornerN, H - rim + e, LIT1);
+    }
+    q = SPRH(SP_EMBLEM);
+    for (i = 0; i < 4; i++) {
+        DrawSprite(SP_EMBLEM + i, (bW - SPRW(SP_EMBLEM)) / 2, (rowB + handT) / 2 + (i - 2) * q);
+    }
+}
+
+/* Vertiefungen fuer die zwei Karten des Skats */
+static void
+PaintSkatPlace(void)
+{
+    word  i;
+    Box   b;
+    byte  col = (byte) (C_GOLD + 2);
+
+    for (i = 0; i < 2; i++) {
+        SkatBox(i, &b);
+        if (!OVERLAP(b.l - Z(3), b.t - Z(3), b.r + Z(3), b.b + Z(3), cvL, cvT, cvR, cvB)) continue;
+        ShadeBox(b.l + Z(1), b.t, b.r - Z(1), b.b, DIM2);
+        if (sPhase == PH_PRESS && !sGame.pl.decl && !(sGame.mods & MOD_HAND)) FrameBox(b.l, b.t, b.r, b.b, Z(1), col);
+    }
+}
+
+/* Gewonnene Stiche: je mehr, desto dicker der Stapel */
+static void
+PaintWon(word p)
+{
+    Box  b;
+    word i, n = sWon[p];
+
+    WonBox(p, &b);
+    if (!n || !OVERLAP(b.l, b.t - 8, b.r + 12, b.b + 12, cvL, cvT, cvR, cvB)) return;
+    n = (n + 5) / 6;                                    /* 1 .. 5 */
+    ShadeBox(b.l + Z(2), b.t + Z(2), b.r + (sword) n + Z(1), b.b + (sword) n + Z(1), DIM3);
+    for (i = n; i--; ) DrawSprite(SP_BACK_S + sBack, b.l + (sword) i, b.t + (sword) i);
+}
+
+/***********************************************************************
+ *              Rechtecke der beweglichen Dinge
+ ***********************************************************************/
+
+static void
+CardRect(const Card *k, Box *b)
+{
+    sword w, h, x = PIX(k->x), y = PIX(k->y);
+
+    if (k->moving || k->ang) {                  /* gedreht, mit Schatten */
+        w = (sword) ((dword) bigW * k->size / 512) + Z(8);
+        h = (sword) ((dword) bigH * k->size / 512) + Z(4);
+        b->l = x - w;
+        b->t = y - k->high - h;
+        b->r = x + w + Z(2) + k->high / 3;
+        b->b = y + h + Z(4);
+        return;
+    }
+    w = (k->size == 256) ? bigW : smallW;
+    h = (k->size == 256) ? bigH : smallH;
+    b->l = x - w / 2;
+    b->t = y - h / 2;
+    b->r = b->l + w + Z(3);                     /* Schatten */
+    b->b = b->t + h + Z(3);
+}
+
+static void
+FaceRect(word p, Box *b)
+{
+    PortBox(p, b);
+    b->t -= Z(7);                               /* Huepfen */
+    b->l -= Z(6);                               /* Schild, Rahmen */
+    b->r += Z(6);
+    b->b += Z(2);
+}
+
+static void
+MugRect(word p, Box *b)
+{
+    MugBox(p, b);
+    b->t -= Z(9);
+    b->b += Z(2);
+    b->r += Z(1);
+}
+
+static void
+BitRect(const Bit *c, Box *b)
+{
+    b->l = PIX(c->x);
+    b->t = PIX(c->y);
+    b->r = b->l + ((c->kind == BIT_STAR) ? SPRW(SP_STAR) : Z(6));
+    b->b = b->t + ((c->kind == BIT_STAR) ? SPRH(SP_STAR) : Z(6));
+}
+
+/***********************************************************************
+ *              Alles in das Stueck malen
+ ***********************************************************************/
+
+/* Darf der Mensch gerade ausspielen und Karte c dabei nicht nehmen? */
+static Boolean
+Blocked(byte c)
+{
+    const Play *s = &sGame.pl;
+    word  i;
+
+    if (!(sOpts & OPT_SHOW) || sPhase != PH_PLAY || s->cur || !s->tn) return FALSE;
+    for (i = 0; i < s->n[0]; i++) if (s->hand[0][i] == c) return !MayPlay(s, i);
+    return FALSE;
+}
+
+/* Ruhende gerade Karte mit kleinem Schatten rechts und unten */
+static void
+PaintCard(byte c)
+{
+    const Card *k = &card[c];
+    Boolean big = (k->size == 256);
+    sword   w = big ? bigW : smallW, h = big ? bigH : smallH;
+    sword   x = PIX(k->x) - w / 2, y = PIX(k->y) - h / 2, e = Z(1) + (big ? 1 : 0);
+
+    ShadeBox(x + Z(2), y + h, x + w, y + h + e, DIM3);
+    ShadeBox(x + w, y + Z(2), x + w + e, y + h + e, DIM3);
+    DrawCard(c, x, y, big, k->face == 256);
+    if (big && Blocked(c)) {                    /* nicht erlaubt: im Schatten */
+        ShadeBox(x + 2, y, x + w - 2, y + 2, DIM2);
+        ShadeBox(x, y + 2, x + w, y + h - 2, DIM2);
+        ShadeBox(x + 2, y + h - 2, x + w - 2, y + h, DIM2);
+    }
+}
+
+/* Schild am Alleinspieler: das Zeichen der Trumpffarbe, G oder N */
+static void
+PaintBadge(word p)
+{
+    Box     b;
+    byte    g = sGame.game;
+    word    nr = (g < G_GRAND) ? SP_PIP_S + g : SP_RANK_S + 8 + (g - G_GRAND);
+
+    if (sPhase < PH_DECL || p != sGame.pl.decl) return;
+    BadgeBox(p, &b);
+    if (!IN_CANVAS(&b)) return;
+    ShadeBox(b.l + Z(1), b.t + Z(1), b.r + Z(1), b.b + Z(1), DIM3);
+    FillBox(b.l + 1, b.t, b.r - 1, b.b, C_GOLD + 1);
+    FillBox(b.l, b.t + 1, b.r, b.b - 1, C_GOLD + 1);
+    FillBox(b.l + 1, b.t + 1, b.r - 1, b.b - 1, C_GOLD + 5);
+    FillBox(b.l + Z(1) + 1, b.t + Z(1) + 1, b.r - Z(1) - 1, b.b - Z(1) - 1, C_PAPER);
+    DrawInk(nr, (b.l + b.r) / 2, (b.t + b.b) / 2, g < 2, FALSE);
+}
+
+static void
+PaintFace(word p)
+{
+    const Face *f = &face[p];
+    Box  b;
+    word mood = f->mood;
+
+    FaceRect(p, &b);
+    if (!IN_CANVAS(&b)) return;
+    PortBox(p, &b);
+    if (mood == FACE_NORMAL && sActive == p && p) mood = FACE_THINK;
+    if (sActive == p) {                         /* wer dran ist, sitzt im Licht */
+        ShadeBox(b.l, b.t, b.r, b.b, LIT1);
+        FrameBox(b.l, b.t, b.r, b.b, Z(1), C_GOLD + 5);
+    }
+    DrawSprite(SP_PORT + p * NUM_FACES + mood, b.l, b.t - f->up);
+    PaintBadge(p);
+}
+
+static void
+PaintMug(word p)
+{
+    Box  b;
+    word lv;
+
+    MugRect(p, &b);
+    if (!IN_CANVAS(&b)) return;
+    MugBox(p, &b);
+    /* Im Lauf der Liste wird es leerer */
+    lv = sGame.len ? sGame.done * 4 / sGame.len : 0;
+    if (lv > 3) lv = 3;
+    ShadeBox(b.l + Z(2), b.b - Z(2), b.r - Z(2), b.b + Z(1), DIM3);
+    DrawSprite(SP_MUG + lv, b.l, b.t - face[p].mug);
+}
+
+static void
+PaintBits(void)
+{
+    const Bit *c;
+    Box   b;
+    word  q;
+    sword h;
+
+    for (c = bits; c < bits + NUM_BITS; c++) {
+        if (!c->kind) continue;
+        BitRect(c, &b);
+        if (!IN_CANVAS(&b)) continue;
+        if (c->kind == BIT_STAR) {
+            if (c->turn < 8) continue;          /* leuchtet noch nicht */
+            q = c->turn - 8;                    /* klein, gross, klein */
+            if (q > 2 && c->turn + 4 < c->spin) DrawSprite(SP_STAR, b.l, b.t);
+            else DrawSprite(SP_STAR + 1, b.l + Z(2), b.t + Z(2));
+            continue;
+        }
+        h = Z(1) + Wave(c->turn, Z(4));         /* Konfetti dreht sich */
+        if (h < 1) h = 1;
+        FillBox(b.l, b.t + (Z(6) - h) / 2, b.l + Z(5), b.t + (Z(6) + h) / 2,
+                (byte) (C_CONF + c->col));
+    }
+}
+
+static void
+PaintTable(void)
+{
+    word i, p;
+    Box  b;
+    const Card *k;
+
+    PaintCloth();
+    PaintSkatPlace();
+    for (p = 0; p < NUM_PL; p++) {
+        PaintWon(p);
+        PaintMug(p);
+    }
+    for (i = 0; i < orderN; i++) {              /* was liegt */
+        k = &card[order[i]];
+        if (!k->show || k->moving || order[i] == sDrag) continue;
+        CardRect(k, &b);
+        if (!IN_CANVAS(&b)) continue;
+        if (k->ang) DrawFlying(order[i], PIX(k->x), PIX(k->y), k->size, (byte) k->ang, k->face, 0);
+        else PaintCard(order[i]);
+    }
+    for (p = 0; p < NUM_PL; p++) PaintFace(p);
+    for (i = 0; i < orderN; i++) {              /* was fliegt */
+        k = &card[order[i]];
+        if (!k->show || !k->moving) continue;
+        CardRect(k, &b);
+        if (!IN_CANVAS(&b)) continue;
+        if (k->slide) PaintCard(order[i]);
+        else if (k->t <= 0 && !k->ang && (k->face == 0 || k->face == 256) &&
+                 (k->size == 256 || k->size == smallSize)) PaintCard(order[i]);
+        else DrawFlying(order[i], PIX(k->x), PIX(k->y) - k->high, k->size,
+                        (byte) k->ang, k->face, k->high);
+    }
+    if (sDrag != NO_CARD) PaintCard((byte) sDrag);
+}
+
+/***********************************************************************
+ *              Rechtecke zusammensetzen und zeigen
+ ***********************************************************************/
+
+/* Teil des Tisches neu zeichnen, in Stuecken von hoechstens CANVAS_MAX
+ * Punkten */
+static void
+Compose(sword l, sword t, sword r, sword b)
+{
+    sword y;
+    word  h;                    /* so viele Zeilen passen in den Block */
+
+    l &= ~7;                    /* wegen MixRun und 4-Bit-Bitmaps */
+    r = (r + 7) & ~7;
+    if (l < 0) l = 0;
+    if (t < 0) t = 0;
+    if (r > bW) r = bW;         /* bW ist durch 8 teilbar */
+    if (b > H) b = H;
+    if (l >= r || t >= b || !sArt) return;
+    artP = (byte *) MemLock(sArt);
+    h = CANVAS_MAX / (word) (r - l);
+    for (; t < b; t = y) {
+        y = ((word) (b - t) > h) ? t + (sword) h : b;
+        if (!CanvasOpen(l, t, r, y)) break;
+        PaintTable();
+        PaintBits();
+        CanvasShow();
+    }
+    MemUnlock(sArt);
+}
+
+/* Ausgesparte Rechtecke: 0 = Tafel, 1 .. 3 = Sprechblasen. RUECKGABE:
+ * FALSE = gerade nicht da */
+static Boolean
+Hole(word i, Box *b)
+{
+    if (!i) {
+        *b = pn;
+        return sPanel != PN_NONE;
+    }
+    BubBox(i - 1, b);
+    return bub[i - 1].t != 0;
+}
+
+/* Rechteck zusammensetzen, die Loecher ab Nummer i aussparen */
+static void
+ComposeFrom(word i, sword l, sword t, sword r, sword b)
+{
+    Box h;
+
+    for (; i < 4; i++) {
+        if (!Hole(i, &h) || !OVERLAP(l, t, r, b, h.l, h.t, h.r, h.b)) continue;
+        if (t < h.t) {
+            ComposeFrom(i + 1, l, t, r, h.t);
+            t = h.t;
+        }
+        if (b > h.b) {
+            ComposeFrom(i + 1, l, h.b, r, b);
+            b = h.b;
+        }
+        /* Compose rundet auf 8 Punkte; die Loecher liegen auf diesem Raster */
+        if (l < h.l) ComposeFrom(i + 1, l, t, h.l, b);
+        if (r > h.r) ComposeFrom(i + 1, h.r, t, r, b);
+        return;
+    }
+    Compose(l, t, r, b);
+}
+#define ComposeAround(l, t, r, b)   ComposeFrom(0, l, t, r, b)
+
+/* Bilder auf der Tafel, Hintergrund grau */
+#define ON_PORT     0           /* Bild nr */
+#define ON_CARD     1           /* kleine Karte nr, offen */
+#define ON_BACK     2           /* Rueckseite nr */
+static void
+DrawOnGrey(word what, word nr, sword x, sword y)
+{
+    sword l = x & ~7, r, w, h;
+
+    if (!sArt) return;
+    w = (what == ON_PORT) ? SPRW(nr) : smallW;
+    h = (what == ON_PORT) ? SPRH(nr) : smallH;
+    r = (x + w + 7) & ~7;
+    artP = (byte *) MemLock(sArt);
+    if (CanvasOpen(l, y, r, y + h)) {
+        FillBox(cvL, cvT, cvR, cvB, C_GREY);
+        if (what == ON_PORT) DrawSprite(nr, x, y);
+        else if (what == ON_CARD) DrawCard((byte) nr, x, y, FALSE, TRUE);
+        else DrawSprite(SP_BACK_S + nr, x, y);
+        CanvasShow();
+    }
+    MemUnlock(sArt);
+}
+
+/* ---------- die geaenderten Rechtecke dieses Bildes ---------- */
+
+#define MAX_DIRTY   60
+static Box  dirty[MAX_DIRTY];
+static word sDirtyN;
+
+#define AREA(l, t, r, b)    ((dword) (word) ((r) - (l)) * (word) ((b) - (t)))
+
+/***********************************************************************
+ *              Dirty
+ ***********************************************************************
+ * ZWECK:       Ein Rechteck zum Neuzeichnen vormerken. Es wird mit einem
+ *              schon vorgemerkten vereinigt, wenn beide zusammen kaum mehr
+ *              Punkte haben als einzeln und noch in ein Stueck passen. So
+ *              erscheint eine Karte immer auf einmal und nicht in Teilen.
+ ***********************************************************************/
+static void
+Dirty(const Box *n)
+{
+    Box   a = *n, u, *d;
+    word  i;
+    dword size;
+
+    if (a.l < 0) a.l = 0;
+    if (a.t < 0) a.t = 0;
+    if (a.r > bW) a.r = bW;
+    if (a.b > H) a.b = H;
+    if (a.l >= a.r || a.t >= a.b) return;
+    for (i = 0; i < sDirtyN; ) {
+        d = &dirty[i];
+        u.l = (a.l < d->l) ? a.l : d->l;
+        u.t = (a.t < d->t) ? a.t : d->t;
+        u.r = (a.r > d->r) ? a.r : d->r;
+        u.b = (a.b > d->b) ? a.b : d->b;
+        size = AREA(u.l, u.t, u.r, u.b);
+        if (sDirtyN < MAX_DIRTY && (size > CANVAS_MAX || size >
+            AREA(a.l, a.t, a.r, a.b) + AREA(d->l, d->t, d->r, d->b) + 600)) {
+            i++;
+            continue;
+        }
+        a = u;
+        *d = dirty[--sDirtyN];          /* herausnehmen und von vorn */
+        i = 0;                          /* mit dem groesseren suchen */
+    }
+    dirty[sDirtyN++] = a;
+}
+
+/* Alle eigenen Karten neu: Was erlaubt ist, hat sich geaendert */
+static void
+DirtyHand(void)
+{
+    word i;
+    for (i = 0; i < sGame.pl.n[0]; i++) card[sGame.pl.hand[0][i]].dirty = TRUE;
+}
+
+/* Karten, Gesichter, Kruege, Funken: alte und neue Stelle melden.
+ * report = FALSE: nur merken, wo jetzt alles steht (alles wird neu) */
+static void
+CheckThings(Boolean report)
+{
+    word  i;
+    Card *k;
+    Bit  *c;
+    Box   b;
+
+    for (i = 0; i < NUM_CARDS; i++) {
+        k = &card[i];
+        if (!k->dirty && report) continue;
+        k->dirty = FALSE;
+        if (k->shown && report) Dirty(&k->old);
+        k->shown = k->show;
+        if (!k->show) continue;
+        CardRect(k, &k->old);
+        if (report) Dirty(&k->old);
+    }
+    for (i = 0; i < NUM_PL; i++) {
+        if (face[i].dirty && report) {
+            FaceRect(i, &b);
+            Dirty(&b);
+        }
+        face[i].dirty = FALSE;
+        if (face[i].mugDirty && report) {
+            MugRect(i, &b);
+            Dirty(&b);
+        }
+        face[i].mugDirty = FALSE;
+        if (sWonSeen[i] != sWon[i] && report) { /* der Stapel waechst */
+            WonBox(i, &b);
+            b.r += Z(8);
+            b.b += Z(8);
+            Dirty(&b);
+        }
+        sWonSeen[i] = sWon[i];
+    }
+    for (c = bits; c < bits + NUM_BITS; c++) {
+        if (c->shown && report) Dirty(&c->old);
+        c->shown = c->kind;
+        if (!c->kind) continue;
+        BitRect(c, &c->old);
+        if (report) Dirty(&c->old);
+    }
+}
+
+/***********************************************************************
+ *              DrawChanges
+ ***********************************************************************
+ * ZWECK:       Alles, was sich seit dem letzten Aufruf geaendert hat, auf
+ *              den Bildschirm bringen.
+ * AUFGERUFEN:  MSG_SKF_TICK
+ * VERAENDERT:  sFull, sPanelNew, sSide, bub[].fresh (danach 0)
+ ***********************************************************************/
+static void
+DrawChanges(void)
+{
+    word i;
+    Box  b;
+
+    if (!sOpen) return;
+    if (!ArtInit()) {
+        sFull = TRUE;                   /* kein Speicher: spaeter noch einmal */
+        return;
+    }
+    curGs = @call SKField::MSG_VIS_VUP_CREATE_GSTATE();
+    if (!curGs) return;
+    GrApplyTranslation(curGs, MakeWWFixed(orgX), MakeWWFixed(orgY));
+    if (sFull) {
+        CheckThings(FALSE);
+        sSide = SIDE_ALL;
+        ComposeAround(0, 0, W, H);
+        if (sPanel) PaintPanel();
+        for (i = 0; i < NUM_PL; i++) if (bub[i].t) PaintBubble(i);
+    } else {
+        CheckThings(TRUE);
+        for (i = 0; i < sDirtyN; i++) {
+            ComposeAround(dirty[i].l, dirty[i].t, dirty[i].r, dirty[i].b);
+        }
+        if (sPanelNew && sPanel) PaintPanel();
+        for (i = 0; i < NUM_PL; i++) {
+            if (!bub[i].fresh || !bub[i].t) continue;
+            BubBox(i, &b);
+            Compose(b.l, b.t, b.r, b.b);        /* Filz fuer die Ecken */
+            PaintBubble(i);
+        }
+    }
+    sDirtyN = 0;
+    if (sSide) PaintSide(sSide);
+    sFull = FALSE;
+    sSide = 0;
+    sPanelNew = FALSE;
+    for (i = 0; i < NUM_PL; i++) bub[i].fresh = FALSE;
+    GrDestroyState(curGs);
+    curGs = NullHandle;
+}
+
+#pragma code_seg()

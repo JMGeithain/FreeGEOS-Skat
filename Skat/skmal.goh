@@ -1,0 +1,499 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  DATEI:     skmal.goh  -  Bilder im Speicher zusammensetzen
+ *
+ *  Ein Stueck des Spielfelds entsteht in einem eigenen Speicherblock, ein
+ *  Byte je Punkt, und kommt dann mit einem einzigen GrDrawBitmap auf den
+ *  Bildschirm. So flackert nichts.
+ *
+ *  Ablauf (siehe Compose in skbild.goh):
+ *      CanvasOpen(l, t, r, b)      Stueck festlegen, Block sperren
+ *      FeltBox, DrawSprite ...     hineinmalen, Koordinaten des Fensters
+ *      CanvasShow()                auf den Bildschirm, Block freigeben
+ *
+ *  Gemalt wird immer in der eigenen Palette aus skdaten.goh (C_...). Erst
+ *  CanvasShow rechnet sie um:
+ *      COL_TRUE    gar nicht: Die Palette geht mit dem Bild an GEOS.
+ *                  So sieht es auf Treibern mit 64K Farben am besten aus.
+ *      COL_RGB     auf die 256 Farben von GEOS, fein gerastert
+ *      COL_16      auf 16 Farben, gerastert
+ *
+ ***********************************************************************/
+
+/* GEOS fragt nach jedem Teil einer Bitmap mit eigener Palette, ob noch
+ * einer kommt; ohne diese Funktion stuerzt es ab. Unsere hat nur einen.
+ * Sie liegt absichtlich im festen Code: Der Kern ruft sie direkt auf. */
+static Bitmap * _pascal
+NoMoreSlices(Bitmap *bm)
+{
+    (void) bm;
+    return NULL;
+}
+
+#pragma code_seg("PaintCode")
+
+#define CANVAS_MAX  40000U      /* groesstes Stueck in Punkten: eine fliegende
+                                 * Karte passt in jeder Groesse hinein */
+#define CV_PAL      (sizeof(CBitmap))           /* Lage der Palette */
+#define CV_HEAD     (CV_PAL + 2 + PAL_NUM * 3)  /* ... und der Punkte */
+
+/* ---------- Holz, Filz und Tabellen in einem Block ---------- */
+
+#define ART_WOOD    0           /* 256 x 64 Punkte Maserung, 0 .. 11 */
+#define ART_FELT    16384       /* ... und Filz */
+#define ART_SHADE   32768U      /* 8 x 256: dunkler, heller */
+#define ART_MIX     34816U      /* 16 x 256: Raster fuer COL_RGB, COL_16 */
+#define ART_SIZE    38912U
+static MemHandle sArt;
+static byte     *artP;                  /* gesperrt, solange gemalt wird */
+
+/* Abdunkeln und Aufhellen: Stufen fuer ShadeBox. In den Bildern stehen
+ * dieselben Stufen als Kennung 1 .. 7. */
+#define SHADE(g)    (artP + ART_SHADE + (word) (g) * 256)
+#define DIM1        0
+#define DIM2        1
+#define DIM3        2
+#define DIM4        3
+#define DIM5        4
+#define LIT1        5
+#define LIT2        6
+
+/* 256 x 64 Punkte auspacken, zwei stehen in jedem Byte */
+static void
+Unpack(byte *d, const byte *s)
+{
+    word n;
+    for (n = 8192; n; n--, s++) {
+        *d++ = *s >> 4;
+        *d++ = *s & 15;
+    }
+}
+
+/* Den Block fuellen, wenn es ihn noch nicht gibt. RUECKGABE: FALSE = kein
+ * Speicher */
+static Boolean
+ArtInit(void)
+{
+    byte *p;
+
+    if (sArt) return TRUE;
+    sArt = MemAlloc(ART_SIZE, HF_SWAPABLE, 0);
+    if (!sArt) return FALSE;
+    p = (byte *) MemLock(sArt);
+    MemLock(OptrToHandle(@ArtWood));
+    Unpack(p + ART_WOOD, (const byte *) LMemDeref(@ArtWood));
+    Unpack(p + ART_FELT, (const byte *) LMemDeref(@ArtFelt));
+    memcpy(p + ART_SHADE, LMemDeref(@ArtShade), 8 * 256);
+    MemUnlock(OptrToHandle(@ArtWood));
+    MemLock(OptrToHandle(@ArtMix8));
+    if (sRgb == COL_16) memcpy(p + ART_MIX, LMemDeref(@ArtMix4), 16 * 256);
+    else memcpy(p + ART_MIX, LMemDeref(@ArtMix8), 16 * 256);
+    MemUnlock(OptrToHandle(@ArtMix8));
+    MemUnlock(sArt);
+    return TRUE;
+}
+
+static void
+ArtFree(void)
+{
+    if (sArt) MemFree(sArt);
+    sArt = NullHandle;
+}
+
+/* ---------- Das Stueck, in das gerade gemalt wird ---------- */
+
+static MemHandle sCanvas;               /* Kopf, Palette und Punkte */
+static byte     *cvP;                   /* erster Punkt */
+static sword     cvL, cvT, cvR, cvB;    /* Rechteck, r/b ausschliesslich */
+static word      cvW;                   /* Bytes je Zeile */
+
+/* Rechteck auf das Stueck begrenzen; liegt es ausserhalb, ist Schluss */
+#define CLIP(l, t, r, b) \
+    if (l < cvL) l = cvL; \
+    if (t < cvT) t = cvT; \
+    if (r > cvR) r = cvR; \
+    if (b > cvB) b = cvB; \
+    if (l >= r || t >= b) return
+#define AT(x, y)    (cvP + (word) ((y) - cvT) * cvW + (word) ((x) - cvL))
+
+static void
+FillBox(sword l, sword t, sword r, sword b, byte col)
+{
+    byte *d;
+
+    CLIP(l, t, r, b);
+    for (d = AT(l, t); t < b; t++, d += cvW) FillPair(d, col * 0x101, r - l);
+}
+
+/* Dunkler oder heller machen, Stufe DIM.. / LIT.. */
+static void
+ShadeBox(sword l, sword t, sword r, sword b, word grade)
+{
+    byte *d;
+
+    CLIP(l, t, r, b);
+    for (d = AT(l, t); t < b; t++, d += cvW) MapRun(d, SHADE(grade), r - l);
+}
+
+/* Der Tisch: innen Filz, am Rand Holz. Die Ecken des Filzes sind rund:
+ * corner[i] = so viele Punkte fehlen in der Zeile i vom Rand (Layout). */
+#define CORNER      30
+static byte      corner[CORNER];
+static word      cornerN;               /* Halbmesser */
+static sword     rim;                   /* Breite des Holzrandes */
+
+static sword
+CornerAt(sword y)
+{
+    sword d = y - rim, e = H - rim - 1 - y;
+
+    if (e < d) d = e;
+    return (d < 0) ? 0x3fff : (d < (sword) cornerN) ? corner[d] : 0;
+}
+
+static void
+TableBox(sword l, sword t, sword r, sword b)
+{
+    sword fl, fr, q;
+
+    CLIP(l, t, r, b);
+    for (; t < b; t++) {
+        q = CornerAt(t);
+        fl = rim + q;                           /* hier beginnt der Filz */
+        fr = bW - rim - q;
+        if (q == 0x3fff) fl = fr = r;
+        if (fl < l) fl = l;
+        if (fl > r) fl = r;
+        if (fr > r) fr = r;
+        if (fr < fl) fr = fl;
+        if (l < fl) WoodRun(AT(l, t), artP + ART_WOOD + (word) (t & 63) * 256,
+                            (byte) (l + (t >> 6) * 97), C_WOOD, fl - l);
+        if (fl < fr) WoodRun(AT(fl, t), artP + ART_FELT + (word) (t & 63) * 256,
+                             (byte) (fl + (t >> 6) * 61), C_FELT, fr - fl);
+        if (fr < r) WoodRun(AT(fr, t), artP + ART_WOOD + (word) (t & 63) * 256,
+                            (byte) (fr + (t >> 6) * 97), C_WOOD, r - fr);
+    }
+}
+
+/* Rahmen: w Punkte breit, innen an das Rechteck anschliessend */
+static void
+FrameBox(sword l, sword t, sword r, sword b, sword w, byte col)
+{
+    FillBox(l - w + 1, t - w, r + w - 1, t, col);       /* Ecken abgerundet */
+    FillBox(l - w + 1, b, r + w - 1, b + w, col);
+    FillBox(l - w, t - w + 1, l, b + w - 1, col);
+    FillBox(r, t - w + 1, r + w, b + w - 1, col);
+}
+
+/***********************************************************************
+ *              Bilder aus skbild1.goc, skbild2.goc
+ ***********************************************************************/
+
+#define SPR(nr)     (&sprTab[sz - 2][nr])       /* in der jetzigen Groesse */
+#define SPRW(nr)    ((sword) SPR(nr)->w)
+#define SPRH(nr)    ((sword) SPR(nr)->h)
+
+/* Bild nr malen, linke obere Ecke bei x, y */
+static void
+DrawSprite(word nr, sword x, sword y)
+{
+    const Sprite *q = SPR(nr);
+    sword l = x, t = y, r = x + (sword) q->w, b = y + (sword) q->h;
+    const byte *s;
+    byte *d;
+
+    CLIP(l, t, r, b);
+    MemLock(OptrToHandle(q->data));
+    s = (const byte *) LMemDeref(q->data) + (word) (t - y) * q->w + (word) (l - x);
+    for (d = AT(l, t); t < b; t++, d += cvW, s += q->w) SpriteRun(d, s, r - l, SHADE(0));
+    MemUnlock(OptrToHandle(q->data));
+}
+
+/* Zeichen aus Stufen malen, Mitte bei x, y: 1 .. 7 = Papier .. Druckfarbe.
+ * turn = auf den Kopf gestellt */
+static void
+DrawInk(word nr, sword x, sword y, Boolean red, Boolean turn)
+{
+    const Sprite *q = SPR(nr);
+    sword l, t, r, b, step = 1;
+    const byte *s;
+    byte *d, base = (byte) (C_SUIT + (red ? 8 : 0));
+    word  n;
+
+    x -= (sword) q->w / 2;
+    y -= (sword) q->h / 2;
+    l = x;
+    t = y;
+    r = x + (sword) q->w;
+    b = y + (sword) q->h;
+    CLIP(l, t, r, b);
+    MemLock(OptrToHandle(q->data));
+    n = (word) (t - y) * q->w + (word) (l - x);
+    if (turn) {                                 /* von hinten lesen */
+        n = q->w * q->h - 1 - n;
+        step = -1;
+    }
+    s = (const byte *) LMemDeref(q->data) + n;
+    for (d = AT(l, t); t < b; t++) {
+        for (n = r - l; n; n--, d++, s += step) if (*s) *d = (byte) (base + *s);
+        d += cvW - (r - l);
+        s += step * ((sword) q->w - (r - l));
+    }
+    MemUnlock(OptrToHandle(q->data));
+}
+
+/* Zahlenkarten: Lage der Zeichen in Hundertsteln der Karte. Erst kommen
+ * die sieben der Sieben, dann was dazukommt. */
+static const byte pipX[4][10] = {
+    { 33, 33, 33, 67, 67, 67, 50 },
+    { 33, 33, 33, 67, 67, 67, 50, 50 },
+    { 33, 33, 33, 33, 67, 67, 67, 67, 50 },
+    { 33, 33, 33, 33, 67, 67, 67, 67, 50, 50 }
+};
+static const byte pipY[4][10] = {
+    { 18, 50, 82, 18, 50, 82, 34 },
+    { 18, 50, 82, 18, 50, 82, 34, 66 },
+    { 17, 39, 61, 83, 17, 39, 61, 83, 50 },
+    { 17, 39, 61, 83, 17, 39, 61, 83, 28, 72 }
+};
+
+/* Karte c, Ecke bei x, y; big = grosse Ausgabe, up = offen */
+static void
+DrawCard(byte c, sword x, sword y, Boolean big, Boolean up)
+{
+    byte    s = SUIT(c), r = RANK(c);
+    Boolean red = (s < 2);
+    word    i, k, n;
+    sword   w, h;
+
+    if (!up) {
+        DrawSprite((big ? SP_BACK : SP_BACK_S) + sBack, x, y);
+        return;
+    }
+    DrawSprite(big ? SP_PAPER : SP_PAPER_S, x, y);
+    w = big ? bigW : smallW;
+    h = big ? bigH : smallH;
+    if (!big) {
+        DrawInk(SP_RANK_S + r, x + w / 4, y + h / 5, red, FALSE);
+        DrawInk(SP_PIP_S + s, x + w / 4, y + h / 2, red, FALSE);
+        DrawInk(SP_PIP_T + s, x + w * 2 / 3, y + h * 7 / 10, red, FALSE);
+        return;
+    }
+    if (r == 6) DrawInk(SP_PIP_A + s, x + w / 2, y + h / 2, red, FALSE);
+    else if (r == 3 || r == 4 || r == R_BUBE) {
+        k = s * 3 + (r == R_BUBE ? 2 : r - 3);
+        DrawSprite(SP_COURT + k, x + courtAt[sz - 2][k][0], y + courtAt[sz - 2][k][1]);
+    } else {
+        k = (r == 5) ? 3 : r;
+        n = k + 7;
+        for (i = 0; i < n; i++) {
+            DrawInk(SP_PIP + s, x + w * (sword) pipX[k][i] / 100,
+                    y + h * (sword) pipY[k][i] / 100, red, pipY[k][i] > 50);
+        }
+    }
+    DrawInk(SP_RANK + r, x + w * 11 / 100, y + h * 12 / 100, red, FALSE);
+    DrawInk(SP_PIP_C + s, x + w * 11 / 100, y + h * 26 / 100, red, FALSE);
+    DrawInk(SP_RANK + r, x + w - 1 - w * 11 / 100, y + h - 1 - h * 12 / 100, red, TRUE);
+    DrawInk(SP_PIP_C + s, x + w - 1 - w * 11 / 100, y + h - 1 - h * 26 / 100, red, TRUE);
+}
+
+/***********************************************************************
+ *              Fliegende Karten: gedreht, gewendet, verkleinert
+ ***********************************************************************/
+
+/* Sinus, 256 = 1; Winkel a: 256 = voller Kreis */
+static sword
+Sin(byte a)
+{
+    static const byte quarter[33] = {
+        0, 13, 25, 38, 50, 62, 74, 86, 98, 109, 121, 132, 142, 152, 162, 172, 181,
+        190, 198, 206, 213, 220, 226, 231, 237, 241, 245, 248, 251, 253, 254, 255, 255
+    };
+    word i = a & 63, v;
+
+    if (a & 64) i = 64 - i;
+    v = quarter[i / 2];
+    if (i & 1) v = (v + quarter[i / 2 + 1]) / 2;
+    if (v == 255) v = 256;
+    return (a & 128) ? -(sword) v : (sword) v;
+}
+#define Cos(a)      Sin((byte) ((a) + 64))
+
+/* Die Karte steht einmal gerade und gross in diesem Block und wird von dort
+ * verzerrt uebertragen */
+static MemHandle sTmp;
+static word      sTmpKey = 0xffff;      /* welche Karte, welche Seite */
+static word      tmpRow[152];           /* Anfang jeder Zeile */
+
+/***********************************************************************
+ *              DrawFlying
+ ***********************************************************************
+ * ZWECK:       Karte c frei im Raum malen, vorher ihren Schatten.
+ * PARAMETER:   cx, cy  Mitte
+ *              size    Groesse, 256 = grosse Karte
+ *              ang     Drehung, 256 = voller Kreis
+ *              face    Wenden: 0 = verdeckt, 128 = Kante, 256 = offen
+ *              high    Hoehe ueber dem Tisch in Punkten (fuer den Schatten)
+ ***********************************************************************/
+static void
+DrawFlying(byte c, sword cx, sword cy, word size, byte ang, word face, sword high)
+{
+    Boolean up = (face >= 128);
+    word    key = up ? c : 0x100, w = bigW, h = bigH, i, n, pass, uw, vh;
+    word    sx;
+    sword   co = Cos(ang), si = Sin(ang), ex, ey, l, t, r, b, x, y;
+    sword   dux, dvx, duy, dvy, u, v, u0, v0;
+    byte   *src, *d, *q;
+    byte   *oP;
+    sword   oL, oT, oR, oB;
+    word    oW;
+    const byte *dark;
+
+    if (!sTmp) {
+        sTmp = MemAlloc(w * h, HF_SWAPABLE, 0);
+        if (!sTmp) return;
+        sTmpKey = 0xffff;
+    }
+    src = (byte *) MemLock(sTmp);
+    if (key != sTmpKey) {               /* voruebergehend dorthin malen */
+        oP = cvP;  oL = cvL;  oT = cvT;  oR = cvR;  oB = cvB;  oW = cvW;
+        cvP = src;
+        cvL = cvT = 0;
+        cvR = w;
+        cvB = h;
+        cvW = w;
+        FillBox(0, 0, w, h, 0);
+        DrawCard(c, 0, 0, TRUE, up);
+        cvP = oP;  cvL = oL;  cvT = oT;  cvR = oR;  cvB = oB;  cvW = oW;
+        sTmpKey = key;
+        for (i = 0; i < h; i++) tmpRow[i] = i * w;
+    }
+
+    /* Breite schrumpft beim Wenden bis zur Kante */
+    i = up ? 256 - face : face;                                 /* 0 .. 128 */
+    sx = (word) ((dword) size * (word) Cos((byte) (i / 2)) / 256);
+    if (sx < 20) sx = 20;
+    ex = (sword) (((sdword) (sx / 2) * w / 16 * (co < 0 ? -co : co) +
+                   (sdword) (size / 2) * h / 16 * (si < 0 ? -si : si)) / 4096) + 1;
+    ey = (sword) (((sdword) (sx / 2) * w / 16 * (si < 0 ? -si : si) +
+                   (sdword) (size / 2) * h / 16 * (co < 0 ? -co : co)) / 4096) + 1;
+
+    /* Zuwachs im Bild je Punkt auf dem Schirm, 1/128 Punkt */
+    dux = (sword) ((sdword) co * 128 / (sword) sx);
+    duy = (sword) ((sdword) si * 128 / (sword) sx);
+    dvx = (sword) ((sdword) -si * 128 / (sword) size);
+    dvy = (sword) ((sdword) co * 128 / (sword) size);
+    uw = w << 7;
+    vh = h << 7;
+    dark = SHADE(DIM3);
+
+    for (pass = 0; pass < 2; pass++) {          /* 0 Schatten, 1 Karte */
+        x = pass ? cx : cx + Z(2) + high / 3;
+        y = pass ? cy : cy + Z(3) + high;
+        l = x - ex;
+        t = y - ey;
+        r = x + ex;
+        b = y + ey;
+        if (l < cvL) l = cvL;
+        if (t < cvT) t = cvT;
+        if (r > cvR) r = cvR;
+        if (b > cvB) b = cvB;
+        if (l >= r || t >= b) continue;
+        u0 = (sword) (((sdword) (l - x) * dux + (sdword) (t - y) * duy) + (sdword) (uw / 2));
+        v0 = (sword) (((sdword) (l - x) * dvx + (sdword) (t - y) * dvy) + (sdword) (vh / 2));
+        d = AT(l, t);
+        for (; t < b; t++, d += cvW, u0 += duy, v0 += dvy) {
+            u = u0;
+            v = v0;
+            q = d;
+            for (n = r - l; n; n--, q++, u += dux, v += dvx) {
+                if ((word) u >= uw || (word) v >= vh) continue;
+                i = src[tmpRow[(word) v >> 7] + ((word) u >> 7)];
+                if (!i) continue;
+                if (!pass) *q = dark[*q];
+                else if (i >= 8) *q = (byte) i;
+            }
+        }
+    }
+    MemUnlock(sTmp);
+}
+
+/***********************************************************************
+ *              Stueck beginnen und zeigen
+ ***********************************************************************/
+
+/* RUECKGABE: FALSE = kein Speicher */
+static Boolean
+CanvasOpen(sword l, sword t, sword r, sword b)
+{
+    if (!sCanvas) {
+        sCanvas = MemAlloc(CANVAS_MAX + CV_HEAD, HF_SWAPABLE, 0);
+        if (!sCanvas) return FALSE;
+    }
+    cvP = (byte *) MemLock(sCanvas) + CV_HEAD;
+    cvL = l;
+    cvT = t;
+    cvR = r;
+    cvB = b;
+    cvW = r - l;
+    return TRUE;
+}
+
+/* Fertiges Stueck mit curGs auf den Bildschirm bringen. Bei COL_RGB und
+ * COL_16 muss die Breite durch 4 teilbar sein. */
+static void
+CanvasShow(void)
+{
+    Bitmap  *bm;
+    CBitmap *cb;
+    byte    *s, *d;
+    word     n;
+    sword    y;
+
+    if (sRgb == COL_TRUE) {
+        /* Bitmap mit eigener Palette: Kopf, Palette, Punkte */
+        cb = (CBitmap *) (cvP - CV_HEAD);
+        bm = &cb->CB_simple;
+        bm->B_type = BMF_8BIT | BMT_COMPLEX | BMT_PALETTE;
+        cb->CB_startScan = 0;
+        cb->CB_numScans = cvB - cvT;
+        cb->CB_devInfo = 0;
+        cb->CB_data = CV_HEAD;
+        cb->CB_palette = CV_PAL;
+        cb->CB_xres = cb->CB_yres = 72;
+        *(word *) ((byte *) cb + CV_PAL) = PAL_NUM;
+        MemLock(OptrToHandle(@ArtPal));
+        memcpy((byte *) cb + CV_PAL + 2, LMemDeref(@ArtPal), PAL_NUM * 3);
+        MemUnlock(OptrToHandle(@ArtPal));
+    } else {
+        bm = (Bitmap *) (cvP - sizeof(Bitmap));
+        bm->B_type = BMF_8BIT;
+        for (y = cvT, d = cvP; y < cvB; y++, d += cvW) {
+            MixRun(d, artP + ART_MIX + (word) (y & 3) * 1024, cvW / 4);
+        }
+        if (sRgb == COL_16) {           /* zwei Punkte in ein Byte */
+            bm->B_type = BMF_4BIT;
+            s = d = cvP;
+            for (n = cvW / 2 * (word) (cvB - cvT); n; n--) {
+                *d++ = (s[0] << 4) | s[1];
+                s += 2;
+            }
+        }
+    }
+    bm->B_width = cvW;
+    bm->B_height = cvB - cvT;
+    bm->B_compact = BMC_UNCOMPACTED;
+    GrDrawBitmap(curGs, cvL, cvT, bm, sRgb == COL_TRUE ? NoMoreSlices : NULL);
+    MemUnlock(sCanvas);
+}
+
+static void
+CanvasFree(void)
+{
+    if (sCanvas) MemFree(sCanvas);
+    if (sTmp) MemFree(sTmp);
+    sCanvas = sTmp = NullHandle;
+}
+
+#pragma code_seg()
