@@ -1,4 +1,4 @@
-SKAT 1.0 FöR FREEGEOS
+SKAT 1.1 FöR FREEGEOS
 =====================
 
 Skat fÅr einen Menschen und zwei Computer nach den Regeln der
@@ -22,7 +22,8 @@ BEDIENUNG
   N oder F2                            neue Liste
   T, G, V                              Tîne, Blinzeln, volle Fenstergrî·e
 
-GEOS.INI  [Skat]  Spielstand, Statistik, Namen, RÅckseite, Optionen
+USERDATA\SKAT.DAT       Spielstand, Statistik und Namen
+GEOS.INI  [Skat]        RÅckseite, Optionen
 
 Figurenkarten und RÅckseiten stammen aus GeoDeck, dem Kartensatz von FreeGEOS
 (Apache License 2.0).

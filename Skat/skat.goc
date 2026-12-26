@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.1 fuer FreeGEOS
  *  DATEI:     skat.goc  -  Hauptdatei: Klassen, Oberflaeche, Nachrichten
  *
  *  Skat fuer einen Menschen und zwei Computer nach der Internationalen
@@ -43,6 +43,8 @@
 #include <string.h>
 #include <input.h>
 #include <initfile.h>
+#include <thread.h>
+#include <file.h>
 #include <sound.h>
 #include "skasm.h"
 
@@ -52,6 +54,7 @@
 
 #define HELP_FILE   "Skat Hilfe"            /* USERDATA\HELP */
 #define INI_CAT     "Skat"                  /* Abschnitt in GEOS.INI */
+#define DAT_FILE    "SKAT.DAT"              /* Spielstand usw. in USERDATA */
 
 #define MIN_W       600         /* kleinstes Spielfeld */
 #define MIN_H       364
@@ -147,6 +150,8 @@
 #define SND_LOSE    10
 #define SND_OVER    11
 #define NUM_SND     12
+
+@include "datei.goh"            /* ReadBlock, WriteBlock: Daten in DAT_FILE */
 
 /***********************************************************************
  *              Klassen
@@ -377,7 +382,7 @@
     HINT_MINIMUM_SIZE = { SST_PIXELS | 200, 0, 0 };     /* ganzer Titel */
 }
 @object GenGlyphClass SKAboutLine1 = { GI_visMoniker = "Skat"; }
-@object GenGlyphClass SKAboutLine2 = { GI_visMoniker = "Version 1.0"; }
+@object GenGlyphClass SKAboutLine2 = { GI_visMoniker = "Version 1.1"; }
 @object GenGlyphClass SKAboutLogoGlyph = { GI_visMoniker = list { @SKAboutLogo }; }
 @object GenGlyphClass SKAboutLine4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
 @object GenGlyphClass SKAboutLine5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
@@ -882,7 +887,7 @@ DefaultSetup(void)
     }
 }
 
-/* Passt der Eintrag aus der GEOS.INI? */
+/* Passt der Eintrag aus SKAT.DAT? */
 static Boolean
 SetupOk(void)
 {
@@ -958,7 +963,7 @@ SetupOk(void)
     /* Ist das Spiel schon abgerechnet, geht es mit dem naechsten weiter */
     if (sPhase == PH_COUNT || sPhase == PH_PASSED) sGame.dealer = (byte) ((sGame.dealer + 1) % 3);
     sGame.phase = sPhase;
-    InitFileWriteData(INI_CAT, "Partie", &sGame, sizeof(sGame));
+    WriteBlock("Partie", &sGame, sizeof(sGame));
     InitFileWriteInteger(INI_CAT, "Optionen", sOpts);
     InitFileWriteInteger(INI_CAT, "Ordnung", sSort);
     InitFileWriteInteger(INI_CAT, "Rueckseite", sBack);
@@ -1266,7 +1271,7 @@ static const optr nameField[NUM_PL] = { @SKName1, @SKName2, @SKName3 };
     sSetup.level = (byte) @call SKLevelList::MSG_GEN_ITEM_GROUP_GET_SELECTION();
     sSetup.tour = (byte) @call SKTourList::MSG_GEN_ITEM_GROUP_GET_SELECTION();
     if (!SetupOk()) DefaultSetup();
-    InitFileWriteData(INI_CAT, "Spieler", &sSetup, sizeof(sSetup));
+    WriteBlock("Spieler", &sSetup, sizeof(sSetup));
     NewList();
     KEYS_BACK;
     WakeUp();
@@ -1316,7 +1321,7 @@ static const optr nameField[NUM_PL] = { @SKName1, @SKName2, @SKName3 };
 @method SKFieldClass, MSG_SKF_CLEAR_STAT
 {
     memset(&sStat, 0, sizeof(sStat));
-    InitFileWriteData(INI_CAT, "Statistik", &sStat, sizeof(sStat));
+    WriteBlock("Statistik", &sStat, sizeof(sStat));
     InitFileCommit();
     if (sPanel == PN_STAT) sPanelNew = TRUE;
     WakeUp();

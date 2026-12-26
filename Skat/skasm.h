@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.1 fuer FreeGEOS
  *  DATEI:     skasm.h  -  kleine Assembler-Funktionen fuer Watcom
  *
  *  In diesen Schleifen steckt fast die ganze Rechenzeit beim

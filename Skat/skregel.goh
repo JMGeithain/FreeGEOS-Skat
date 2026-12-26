@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.1 fuer FreeGEOS
  *  DATEI:     skregel.goh  -  Karten, Regeln, Spielwerte, Computergegner
  *
  *  Nur Regeln, keine Grafik: tools/pruefe_regel.c uebersetzt diese Datei

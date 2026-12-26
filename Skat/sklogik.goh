@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.1 fuer FreeGEOS
  *  DATEI:     sklogik.goh  -  Spielablauf, Computer, Eingaben
  *
  *  Ein Spiel laeuft durch diese Abschnitte (sPhase):
@@ -123,15 +123,6 @@ HandPos(byte c)
     word i;
     for (i = 0; i < sGame.pl.n[0]; i++) if (sGame.pl.hand[0][i] == c) return i;
     return NO_CARD;
-}
-
-/* Datenblock lesen. RUECKGABE: TRUE = da und genau so gross */
-static Boolean
-ReadBlock(const char *key, void *buf, word size)
-{
-    word got = 0;
-    /* InitFileReadDataBuffer gibt FALSE zurueck, wenn der Eintrag da ist */
-    return !InitFileReadDataBuffer(INI_CAT, key, buf, size, &got) && got == size;
 }
 
 /* So lange warten die Computer zwischen zwei Handlungen */
@@ -528,7 +519,7 @@ EndGame(void)
             sStat.wins++;
             if (sRes.value > sStat.best) sStat.best = sRes.value;
         }
-        InitFileWriteData(INI_CAT, "Statistik", &sStat, sizeof(sStat));
+        WriteBlock("Statistik", &sStat, sizeof(sStat));
     }
     if (!d && sRes.won) Confetti();
     Snd(((d == 0) == (sRes.won != 0)) ? SND_WIN : SND_LOSE);
@@ -658,7 +649,7 @@ NextGame(void)
             Confetti();
         }
         if (sGame.score[0] > (sword) sStat.score) sStat.score = (word) sGame.score[0];
-        InitFileWriteData(INI_CAT, "Statistik", &sStat, sizeof(sStat));
+        WriteBlock("Statistik", &sStat, sizeof(sStat));
         Snd(SND_OVER);
         SetMsg(NULL, @StrEnde, 0, TRUE);
         SetPanel(PN_OVER);
@@ -671,7 +662,7 @@ NextGame(void)
 /***********************************************************************
  *              ResumeGame
  ***********************************************************************
- * ZWECK:       Angefangene Liste aus der GEOS.INI fortsetzen. Wurde beim
+ * ZWECK:       Angefangene Liste aus SKAT.DAT fortsetzen. Wurde beim
  *              Beenden gerade gespielt, geht es mit derselben Karte
  *              weiter, sonst wird neu gegeben.
  * RUECKGABE:   FALSE = es gibt keine, oder der Eintrag passt nicht

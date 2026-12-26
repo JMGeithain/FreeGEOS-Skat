@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.1 fuer FreeGEOS
  *  DATEI:     sklauf.goh  -  Aufteilung und Bewegung der Karten
  *
  *  Die Regeln (skregel.goh) wissen nur, WO eine Karte ist: Hand, Skat,

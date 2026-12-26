@@ -43,7 +43,7 @@ reizen in Sprechblasen, werfen ihre Karten hin und schreiben eine Liste.
 | N oder F2, T, G, V | neue Liste, Töne, Blinzeln, volle Fenstergröße |
 
 Eine angefangene Liste wird beim Beenden gesichert und beim nächsten Start
-fortgesetzt. Alles steht in `GEOS.INI` unter `[Skat]`.
+fortgesetzt. Spielstand, Statistik und Namen stehen in `USERDATA\SKAT.DAT`, die Optionen in `GEOS.INI` unter `[Skat]`.
 
 ## Quelltext
 
@@ -59,6 +59,7 @@ fortgesetzt. Alles steht in `GEOS.INI` unter `[Skat]`.
 | `skton.goh` | Klänge |
 | `skdaten.goh`, `skbild1.goc`, `skbild2.goc` | Farben und Bilder; erzeugt von `tools/make_daten.py` |
 | `skicon.goh` | Programmsymbol; erzeugt von `tools/make_icon.py` |
+| `datei.goh` | Datenblöcke in `USERDATA\SKAT.DAT`; in mehreren Programmen gleich |
 
 Alle Texte liegen in Ressourcen und lassen sich im ResEdit übersetzen. Schrift ist
 die Systemschrift. Kennung `SKAT`, Hersteller-ID 16506.
@@ -80,6 +81,12 @@ FreeGEOS CI-latest (Dezember 2026) unter DOSBox: 1024 x 768 und 1152 x 864 mit 6
 Farben, VGA mit 16 Farben, dazu der Farbsatz „256 Farben“. Auf dem Fehlerprüf-Kernel
 spielten drei Computer eine ganze Liste gegeneinander. `tools/pruefe_regel.c` prüft
 Spielwerte und Abrechnung und lässt die Computer auf dem PC tausende Spiele austragen.
+
+## Änderungen
+
+- 1.1: Spielstand, Statistik und Namen stehen nicht mehr in der `GEOS.INI`, sondern in `USERDATA\SKAT.DAT`. Die
+  `GEOS.INI` darf höchstens 25 000 Bytes groß werden, sonst startet FreeGEOS nicht.
+  Alte Einträge ziehen beim ersten Start von selbst um.
 
 ## Bilder und Lizenz
 

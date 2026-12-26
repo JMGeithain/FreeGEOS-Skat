@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.1 fuer FreeGEOS
  *  DATEI:     skbild.goh  -  der Tisch und was darauf ist
  *
  *  Je Bild werden zuerst alle geaenderten Rechtecke gesammelt (Dirty);

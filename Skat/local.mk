@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   Skat 1.0 fuer FreeGEOS
+#  PROJEKT:   Skat 1.1 fuer FreeGEOS
 #  DATEI:     local.mk  -  das Programm heisst "skat", der Ordner "Skat"
 #
 ##############################################################################
