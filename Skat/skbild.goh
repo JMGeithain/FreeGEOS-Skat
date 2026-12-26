@@ -26,6 +26,10 @@
 /* Filz im Holzrahmen: innen faellt oben und links ein Schatten darauf, ein
  * goldener Faden laeuft ringsum, in der Mitte ist ein Kranz eingestickt */
 static void
+/* Der Tisch: Holzrahmen, Filz mit runden Ecken, Schatten innen und das
+ * eingestickte Wappen in der Mitte. Gemalt wird nur das gerade
+ * zusammengesetzte Stueck; alles ausserhalb schneiden die Malfunktionen
+ * ab, darum darf hier der ganze Tisch beschrieben werden. */
 PaintCloth(void)
 {
     sword e = Z(1), i, q, n = Z(4);
@@ -255,6 +259,10 @@ PaintBits(void)
 }
 
 static void
+/* Der Tisch in Malerreihenfolge: Filz, Skatplaetze, Stapel und Kruege,
+ * liegende Karten in order-Reihenfolge, Gesichter, fliegende Karten und
+ * zuletzt die gezogene. Diese Reihenfolge ist die sichtbare Tiefe; wer
+ * sie aendert, aendert, was was verdeckt. */
 PaintTable(void)
 {
     word i, p;
@@ -297,6 +305,10 @@ PaintTable(void)
 /* Teil des Tisches neu zeichnen, in Stuecken von hoechstens CANVAS_MAX
  * Punkten */
 static void
+/* Compose setzt ein Rechteck des Tisches im Speicher zusammen und zeigt
+ * es am Stueck, in Streifen von hoechstens CANVAS_MAX Punkten. Links und
+ * rechts wird auf 8 Punkte gerundet, weil die Umrechnung in CanvasShow
+ * in Vierergruppen und bei 16 Farben in Bytes arbeitet. */
 Compose(sword l, sword t, sword r, sword b)
 {
     sword y;
@@ -336,6 +348,10 @@ Hole(word i, Box *b)
 
 /* Rechteck zusammensetzen, die Loecher ab Nummer i aussparen */
 static void
+/* ComposeFrom spart Tafel und Sprechblasen aus, die GEOS direkt zeichnet:
+ * Das Rechteck wird rekursiv in die Teile um jedes ausgesparte Rechteck
+ * zerlegt. So wird nie ueber Schrift gemalt und die Tafel muss nicht nach
+ * jedem Teilbild neu erscheinen. */
 ComposeFrom(word i, sword l, sword t, sword r, sword b)
 {
     Box h;
@@ -400,6 +416,10 @@ static word sDirtyN;
  *              erscheint eine Karte immer auf einmal und nicht in Teilen.
  ***********************************************************************/
 static void
+/* Dirty sammelt geaenderte Rechtecke und vereinigt nahe beieinander
+ * liegende, wenn das gemeinsame kaum groesser ist als beide einzeln. Das
+ * spart Malaufrufe und laesst eine Karte am Stueck erscheinen; die
+ * Schwelle ist ein Erfahrungswert ohne dokumentierte Herkunft. */
 Dirty(const Box *n)
 {
     Box   a = *n, u, *d;
@@ -441,6 +461,10 @@ DirtyHand(void)
 /* Karten, Gesichter, Kruege, Funken: alte und neue Stelle melden.
  * report = FALSE: nur merken, wo jetzt alles steht (alles wird neu) */
 static void
+/* CheckThings meldet alte und neue Stelle von Karten, Gesichtern, Kruegen
+ * und Funken an Dirty. Mit report = FALSE wird nur der neue Stand
+ * gemerkt, weil ohnehin alles neu gezeichnet wird; so stimmen die alten
+ * Rechtecke beim naechsten Teilbild wieder. */
 CheckThings(Boolean report)
 {
     word  i;
@@ -495,6 +519,10 @@ CheckThings(Boolean report)
  * VERAENDERT:  sFull, sPanelNew, sSide, bub[].fresh (danach 0)
  ***********************************************************************/
 static void
+/* Ein Bild auf den Schirm: Aenderungen sammeln, Rechtecke
+ * zusammensetzen, Tafel und Sprechblasen darueber, Seitentafel zuletzt.
+ * Fehlt Speicher fuer die Bilder, bleibt sFull stehen und es wird beim
+ * naechsten Tick nachgeholt, statt ein halbes Bild zu zeigen. */
 DrawChanges(void)
 {
     word i;

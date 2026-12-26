@@ -29,6 +29,11 @@
 
 /* Kann der Mensch jetzt eine Karte ausspielen? */
 static Boolean
+/* HumanTurn und Pressing sind die beiden Fragen, ob der Mensch gerade
+ * eine Karte anfassen darf: ausspielen nur in seiner Phase und wenn keine
+ * Karte fliegt, druecken nur als Alleinspieler ohne Handspiel. Maus,
+ * Tastatur und Knoepfe fragen hier, statt die Bedingungen zu
+ * wiederholen. */
 HumanTurn(void)
 {
     return sMode == M_GAME && !sPanel && sPhase == PH_PLAY && !sGame.pl.cur && !CardsMoving();
@@ -76,6 +81,10 @@ Hush(word p)
 
 /* Andere Tafel zeigen; PN_NONE = keine */
 static void
+/* SetPanel wechselt die Tafel und merkt die alte Flaeche zum Neuzeichnen
+ * vor; BuildPanel legt Lage und Knoepfe der neuen fest. Sprechblasen
+ * werden als frisch markiert, weil sie unter der Tafel gelegen haben
+ * koennten und danach wieder sichtbar sein muessen. */
 SetPanel(byte kind)
 {
     word i;
@@ -138,6 +147,10 @@ Pause(word n)
 
 /* Neues Spiel: Alle Karten fliegen auf einen Haufen */
 static void
+/* Ein neues Spiel beginnt sichtbar: Alle Karten fliegen auf einen Haufen,
+ * erst dann wird gegeben. Der Spielstand ist dabei schon geloescht;
+ * Arrange schickt jede Karte an den Haufen, und Step wartet, bis keine
+ * mehr fliegt, bevor DealAnimated mischt und gibt. */
 GatherCards(void)
 {
     word i;
@@ -162,6 +175,11 @@ GatherCards(void)
 
 /* Geben wie am Tisch: jedem drei, zwei in den Skat, jedem vier, jedem drei */
 static void
+/* Gegeben wird wie am Tisch: drei, Skat, vier, drei, reihum ab Vorhand.
+ * Die Karten selbst stehen schon fest (DealCards); hier bekommen sie nur
+ * ihre Startverzoegerung, damit sie nacheinander fliegen. Der Zufallsstart
+ * wird mit der Uhr vermischt, damit die Mischung vom Klickzeitpunkt
+ * abhaengt und nicht bei jedem Programmstart gleich ist. */
 DealAnimated(void)
 {
     static const byte part[3] = { 3, 4, 3 };
@@ -200,6 +218,10 @@ static byte    bStage;                  /* 0, 1, 2 */
 static word    bMax[NUM_PL];            /* so weit gehen die Computer */
 
 static void
+/* Reizen in zwei Runden: Mittelhand reizt Vorhand, dann Hinterhand den
+ * Gewinner. bAsk nennt den Wert, bHold haelt oder passt, bTurn sagt, wer
+ * gerade gefragt ist. Die Computergrenzen bMax stehen schon fest, bevor
+ * das Reizen beginnt, damit sie sich nicht waehrenddessen aendern. */
 StartBid(void)
 {
     word p;
@@ -229,6 +251,11 @@ SetDeclarer(byte p)
 
 /* Der gerade gefragte Spieler hat geantwortet */
 static void
+/* Eine Antwort im Reizen: Passen beendet die Runde, der andere hat
+ * gewonnen; Ja vom Fragenden erhoeht das Gebot auf den naechsten
+ * Reizwert, Ja vom Halter laesst es stehen. Passen beide sofort, darf
+ * Vorhand noch fuer 18 spielen; passt auch sie, ist das Spiel
+ * eingepasst und wird als Zeile ohne Punkte geschrieben. */
 BidAnswer(Boolean yes)
 {
     byte p = bTurn ? bHold : bAsk;
@@ -338,6 +365,11 @@ Announce(void)
 /* Der Computer: Skat ansehen oder nicht, druecken, ansagen. sWait zaehlt
  * die Schritte, sStep = wie weit er ist */
 static void
+/* Der Computer als Alleinspieler in sichtbaren Schritten: erst Handspiel
+ * pruefen oder Skat aufnehmen, dann druecken, dann ansagen, mit Pausen
+ * dazwischen, damit der Mensch folgen kann. PlanGame entscheidet Spiel
+ * und Druckkarten in einem Zug; gedrueckt wird die hintere Stelle zuerst
+ * (b - 1), weil sich die Stellen nach dem ersten Entfernen verschieben. */
 ComputerSkat(void)
 {
     byte p = sGame.pl.decl, g;
@@ -401,6 +433,10 @@ HumanSkat(Boolean take)
 
 /* Karte c druecken, oder aus dem Skat zurueck auf die Hand */
 static void
+/* Druecken per Klick: Karte aus der Hand in den Skat oder aus dem Skat
+ * zurueck auf die Hand, hoechstens zwei. Zurueckgeholte Karten werden
+ * gleich einsortiert, damit die Hand geordnet bleibt und die Auswahl auf
+ * der Tafel stimmt. */
 PressCard(byte c)
 {
     word  i = HandPos(c), k;
@@ -431,6 +467,10 @@ PressCard(byte c)
 
 /* Knopf der Ansage-Tafel */
 static void
+/* Spielwahl auf der Ansage-Tafel raeumt die Zusaetze auf: Bei Null fallen
+ * Schneider und Schwarz weg, ohne Handspiel fallen alle Ansagen weg, und
+ * ouvert ohne Schwarz gibt es nur bei Null und Hand. So kann auf der
+ * Tafel kein unmoeglicher Zusatz stehen bleiben. */
 PickGame(byte g)
 {
     if (sPhase != PH_PRESS || sGame.pl.decl) return;
@@ -484,6 +524,10 @@ BeginTurn(void)
 
 /* Karte an Stelle i der Hand des Spielers, der dran ist, ausspielen */
 static void
+/* Eine Karte wirklich ausspielen: Regeln umstellen, Karten neu anordnen
+ * (sie fliegt in den Stich), und entweder ist der naechste dran oder der
+ * Stich ist voll und bleibt erst liegen, damit alle ihn sehen, bevor
+ * CollectTrick ihn einzieht. */
 PlayNow(word i)
 {
     if (!sGame.pl.cur) DirtyHand();
@@ -500,6 +544,10 @@ PlayNow(word i)
 
 /* Alles gespielt (oder Null verloren): abrechnen */
 static void
+/* Spielende: abrechnen, auf die Liste schreiben, Mienen und Klaenge nach
+ * dem Ausgang, Statistik nur fuer den Menschen und nur bei seinen eigenen
+ * Spielen. Die Abrechnungstafel erscheint erst nach einer Pause in Step,
+ * damit der letzte Stich noch zu sehen ist. */
 EndGame(void)
 {
     byte d = sGame.pl.decl;
@@ -530,6 +578,10 @@ EndGame(void)
 
 /* Den vollen Stich einziehen */
 static void
+/* Den Stich einziehen und als letzten Stich merken, damit man ihn sich
+ * noch einmal ansehen kann. Wem die Karten gehoeren, steht in capt; das
+ * braucht die Anzeige der Stapel und das Fortsetzen einer Liste. Ein
+ * fetter Stich bekommt Funken und einen Klang. */
 CollectTrick(void)
 {
     Play *s = &sGame.pl;
@@ -571,6 +623,11 @@ CollectTrick(void)
 #define THINK_TRIES     30
 #define THINK_STEPS     24              /* hoechstens so viele Schritte */
 static void
+/* Der starke Computer denkt in Scheiben: In jedem Schritt ein paar
+ * Proben (ThinkMore), bis genug Versuche oder die Schrittgrenze erreicht
+ * sind. So stockt die Oberflaeche nie, und auf langsamen Rechnern denkt
+ * er einfach kuerzer. Leichter und mittlerer Computer spielen gleich nach
+ * Faustregeln, der leichte mit gelegentlichen Zufallskarten. */
 ComputerCard(void)
 {
     Play *s = &sGame.pl;
@@ -668,6 +725,11 @@ NextGame(void)
  * RUECKGABE:   FALSE = es gibt keine, oder der Eintrag passt nicht
  ***********************************************************************/
 static Boolean
+/* Eine angefangene Liste fortsetzen, aber nur nach Pruefung: Version,
+ * Laenge, Geber und, wenn gerade gespielt wurde, jede Karte genau einmal
+ * in Haenden, Stich, Skat und gewonnenen Stichen. Stimmt etwas nicht,
+ * wird die Liste verworfen statt mit einem kaputten Stand weiterzuspielen.
+ * War gerade keine Spielphase, wird einfach neu gegeben. */
 ResumeGame(void)
 {
     static byte seen[NUM_CARDS];
@@ -719,6 +781,11 @@ ResumeGame(void)
  * AUFGERUFEN:  MSG_SKF_TICK
  ***********************************************************************/
 static void
+/* Step bewegt alles um 1/30 Sekunde: Karten, Gesichter, Funken und
+ * Sprechblasen laufen immer, die Phasenlogik nur, wenn keine haltende
+ * Tafel offen ist. Jede Phase wartet auf ihre Bedingung (Karten gelandet,
+ * Pause um) und geht dann genau einen Schritt weiter; so bleibt der
+ * Ablauf an einer Stelle lesbar. */
 Step(void)
 {
     word i;
@@ -823,6 +890,9 @@ SortNow(void)
 
 /* Karte c soll gespielt werden */
 static void
+/* Eine Karte des Menschen ausspielen, mit Rueckmeldung statt stillem
+ * Verweigern: Wer Farbe bekennen muss, bekommt gesagt, welche. Die
+ * Auswahl wird dabei geloest, damit kein alter Zustand haengen bleibt. */
 HumanPlay(byte c)
 {
     word i = HandPos(c);
@@ -849,6 +919,11 @@ HumanPlay(byte c)
  *              Druecken und Spielen.
  ***********************************************************************/
 static void
+/* Der Tipp ist der starke Computer aus Sicht des Menschen: beim Reizen
+ * seine Grenze, beim Druecken seine Druckkarten und Spielwahl, beim
+ * Spielen seine Karte nach Proben. Er aendert dabei wirklich den Stand
+ * beim Druecken, statt nur einen Text zu zeigen, damit der Mensch gleich
+ * weitermachen kann. */
 GiveHint(void)
 {
     word  a, b;
@@ -949,6 +1024,10 @@ PanelButton(byte id)
 
 /* Maustaste gedrueckt. RUECKGABE: TRUE = Maus festhalten */
 static Boolean
+/* Maustaste gedrueckt, in fester Reihenfolge: Seitentafel-Knoepfe, Tafel-
+ * Knoepfe, gedrueckte Karten zurueckholen, Handkarte anfassen. Ob das
+ * Anfassen ein Klick oder ein Ziehen wird, entscheidet sich erst in
+ * MoveTo und ReleaseAt; hier wird nur gemerkt, welche Karte und wo. */
 PressAt(sword x, sword y)
 {
     word i;
@@ -1003,6 +1082,10 @@ PressAt(sword x, sword y)
 
 /* Maus bewegt: Karte unter dem Zeiger hebt sich, angefasste zieht mit */
 static void
+/* Mausbewegung: Eine angefasste Karte wird erst nach wenigen Punkten
+ * Bewegung zur gezogenen, damit ein Klick nicht schon als Ziehen gilt.
+ * Ohne angefasste Karte hebt sich die Karte unter dem Zeiger, wenn sie
+ * gespielt werden darf. */
 MoveTo(sword x, sword y)
 {
     word  i;
@@ -1060,6 +1143,11 @@ DropInHand(byte c, sword x)
 
 /* Maustaste losgelassen */
 static void
+/* Loslassen entscheidet: Knopf nur, wenn die Maus noch darauf ist;
+ * Karte nur geklickt heisst spielen oder druecken, hinausgezogen
+ * ebenfalls, seitlich gezogen heisst Hand umordnen. Gezaehlt wird die
+ * Mitte der Karte, nicht der Zeiger, damit es sich anfuehlt wie am
+ * Tisch. */
 ReleaseAt(sword x, sword y)
 {
     word i;
@@ -1141,6 +1229,10 @@ Confirm(void)
  *              2  voller Takt
  ***********************************************************************/
 static word
+/* Busy sagt der Uhr, wie viel zu tun ist: voller Takt bei Bewegung,
+ * Phasen oder Aenderungen, langsamer Takt nur zum Blinzeln, sonst Ruhe.
+ * Dadurch steht das Programm still, wenn der Mensch ueberlegt, statt
+ * 30-mal je Sekunde aufzuwachen. */
 Busy(void)
 {
     word i;

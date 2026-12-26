@@ -60,6 +60,10 @@
 #define MIN_H       364
 #define MAX_W       2000        /* groesstes: 16 * W muss in ein sword passen */
 #define MAX_H       1900
+/* Das Fenster zerfaellt in Tisch (links, Breite bW) und Seitentafel
+ * (rechts, SIDE_W beim kleinsten Massstab). Der Tisch wird im Speicher
+ * zusammengesetzt, die Seitentafel zeichnet GEOS direkt wegen der
+ * Schrift; Layout() in sklauf.goh rechnet beide Teile aus W und H. */
 #define SIDE_W      176         /* Seitentafel, 1fach */
 #define BUB_W       88          /* Sprechblase, 1fach */
 #define BUB_H       23
@@ -77,6 +81,11 @@
 #define M_OVER      2
 
 /* Abschnitte eines Spiels (sPhase), siehe sklogik.goh */
+/* Die Phasen sind der rote Faden eines Spiels: sammeln, geben, reizen,
+ * Skat oder Hand, druecken und ansagen, spielen, Stich einziehen,
+ * abrechnen. sklogik.goh beschreibt jede Phase; Step() dort ist die
+ * einzige Stelle, die von einer Phase in die naechste wechselt, damit
+ * kein Uebergang an zwei Orten gepflegt werden muss. */
 #define PH_GATHER   0
 #define PH_DEAL     1
 #define PH_BID      2
@@ -90,6 +99,11 @@
 
 /* Tafel (sPanel). Ab PN_BID gehoert sie zum Spiel und verschwindet nur
  * durch ihre Knoepfe; die anderen schliesst ein Klick. */
+/* Tafeln unter PN_BID (Titel, Abrechnung, Statistik und andere) halten
+ * das Spiel an, bis der Mensch sie schliesst; ab PN_BID gehoeren sie zum
+ * Ablauf (Reizen, Skatfrage, Ansage) und verschwinden von selbst, wenn
+ * die Antwort da ist. Diese Grenze wird in Step, ClosePanel und BtnCan
+ * benutzt und muss bei neuen Tafeln beachtet werden. */
 #define PN_NONE     0
 #define PN_TITLE    1
 #define PN_RESULT   2
@@ -125,6 +139,10 @@
 #define NUM_FACES   5
 
 /* Optionen: Bits von SKOptList und sOpts */
+/* Die Optionen sind Bits in sOpts und zugleich die Kennungen der
+ * Schalter im Menue; darum duerfen ihre Werte nicht umsortiert werden,
+ * sonst zeigen gespeicherte Einstellungen auf andere Schalter. Dasselbe
+ * gilt fuer die Farb- und Klangkennungen darunter. */
 #define OPT_SOUND   1
 #define OPT_FACES   2           /* Gesichter blinzeln */
 #define OPT_QUICK   4           /* schneller spielen */
@@ -1089,6 +1107,11 @@ FieldInvalid(void)
  * AUFGERUFEN:  Zeitgeber, siehe ArmTimer
  * HINWEIS:     Bewegt sich nichts mehr, wird die Uhr nicht neu gestellt.
  ***********************************************************************/
+/* Der Tick rechnet aus der vergangenen Zeit die faelligen Spielschritte
+ * (30 je Sekunde) und zeichnet danach nur die Aenderungen. Auf langsamen
+ * Rechnern werden Schritte nachgeholt, aber begrenzt, damit Eingaben
+ * nicht hinter einer Rechenschlange warten; Busy() entscheidet, in
+ * welchem Takt der naechste Tick bestellt wird. */
 @method SKFieldClass, MSG_SKF_TICK
 {
     dword now = TimerGetCount();
@@ -1162,6 +1185,10 @@ Fullscreen(void)
 
 /* Taste aus MSG_META_KBD_CHAR. RUECKGABE: TRUE = verbraucht.
  * character: oberes Byte Zeichensatz (CS_CONTROL = Steuertaste) */
+/* Tastatur: Pfeile und Eingabe bedienen Auswahl und Tafeln, Buchstaben
+ * sind Abkuerzungen fuer Menuepunkte und Reizantworten. Was hier nicht
+ * verbraucht wird, geht an die Oberklasse und damit an die Menuekuerzel;
+ * Alt- und Strg-Kombinationen kommen gar nicht erst hier an. */
 @method SKFieldClass, MSG_SKF_KEY
 {
     byte    c = (byte) character;

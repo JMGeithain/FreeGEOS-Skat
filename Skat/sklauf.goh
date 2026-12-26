@@ -29,6 +29,11 @@ SetBox(Box *b, sword l, sword t, sword w, sword h)
 /* Gesicht von Spieler p, ohne Huepfen: der Mensch unten links ueber seiner
  * Hand, die anderen oben in den Ecken */
 static void
+/* Die Plaetze auf dem Tisch werden alle aus wenigen Grundmassen
+ * abgeleitet: Gesicht, Stapel, Krug, Sprechblase und Schild je Spieler,
+ * Skat in der Mitte oben, Stich in der Mitte. Wer einen Platz aendert,
+ * aendert ihn hier, und Zeichnen, Klicken und Fliegen folgen, weil alle
+ * dieselben Box-Funktionen benutzen. */
 PortBox(word p, Box *b)
 {
     sword w = SPRW(SP_PORT), h = SPRH(SP_PORT);
@@ -183,6 +188,12 @@ Settle(Card *k)
  * HINWEIS:     Ist sie schon dort oder auf dem Weg, geschieht nichts.
  ***********************************************************************/
 static void
+/* Send ist der einzige Weg, eine Karte an einen Platz zu schicken: Ziel,
+ * Groesse, Seite und Winkel werden mit dem jetzigen Ziel verglichen, und
+ * nur bei Aenderung beginnt ein Flug ab der jetzigen Lage. Kurze Wege in
+ * der Hand ruecken nur, lange fliegen mit Bogen und Drehung. So kann
+ * Arrange nach jeder Aenderung einfach alle Plaetze neu ansagen, ohne
+ * dass ruhende Karten zucken. */
 Send(byte c, sword x, sword y, Boolean big, Boolean up, sbyte ang, Boolean hide)
 {
     Card *k = &card[c];
@@ -238,6 +249,10 @@ Send(byte c, sword x, sword y, Boolean big, Boolean up, sbyte ang, Boolean hide)
  * AUFGERUFEN:  nach jeder Aenderung des Spielstands und der Auswahl
  ***********************************************************************/
 static void
+/* Arrange uebersetzt den Spielstand in Plaetze und Zeichenreihenfolge:
+ * gewonnene Stiche zuunterst, Skat, Gegnerfaecher, Stich, eigene Hand
+ * zuoberst. Was spaeter in order steht, liegt oben. Die gezogene Karte
+ * wird ausgelassen, weil sie an der Maus haengt. */
 Arrange(void)
 {
     /* So schief werfen die drei ihre Karten hin */
@@ -316,6 +331,10 @@ SettleAll(void)
 
 /* Eine Karte einen Schritt weiterbewegen */
 static void
+/* Eine Karte einen Schritt weiter: Lage, Hoehe, Groesse, Wenden und
+ * Winkel werden alle mit demselben Verlauf zwischen Anfang und Ziel
+ * gemischt. Negative t-Werte sind Wartezeit, damit Karten beim Geben
+ * nacheinander starten, obwohl sie alle schon ihr Ziel kennen. */
 StepCard(Card *k)
 {
     word t, d = k->dur;
@@ -478,6 +497,11 @@ StepFaces(void)
  * AUFGERUFEN:  TakeSize und NewList
  ***********************************************************************/
 static void
+/* Layout teilt das Fenster ein: Massstab nach Groesse, Tischbreite,
+ * Gegnerzeile oben, Hand unten, Seitentafel rechts. Fliegende Karten
+ * springen ans Ziel, weil ihre alten Bildpunkte nichts mehr bedeuten;
+ * der Kartenblock wird bei Massstabswechsel freigegeben, weil er die
+ * alte Groesse enthaelt. */
 Layout(void)
 {
     word  i;

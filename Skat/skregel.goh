@@ -53,6 +53,11 @@
 
 /* Das Abspielen der zehn Stiche. Der starke Computer kopiert diesen Block
  * und spielt darin zur Probe weiter (siehe TryOut), darum ist er klein. */
+/* Play ist der kleine, kopierbare Spielstand des Abspielens: Haende,
+ * Stich, wer dran ist, gefallene Karten und, wer welche Farbe nicht
+ * bedient hat (none). Der starke Computer kopiert diesen Block fuer jede
+ * Probe (ThinkMore); darum steht hier nichts, was nur zum Zeichnen
+ * gebraucht wird. */
 typedef struct {
     byte    hand[NUM_PL][MAX_HAND];
     byte    n[NUM_PL];              /* so viele Karten hat jeder */
@@ -98,6 +103,10 @@ typedef struct {
                                      * Spieler + 1, 0 = noch im Spiel */
     Play    pl;
 } Game;
+/* Game ist alles, was eine angefangene Liste ausmacht, und wird so in
+ * SKAT.DAT gesichert (datei.goh). Darum darf sich der Aufbau nicht
+ * unbemerkt aendern: GAME_VERSION schuetzt vor alten Bloecken, und
+ * ResumeGame prueft den Inhalt, bevor er fortgesetzt wird. */
 static Game    sGame;
 
 /* Augen je Bild */
@@ -132,6 +141,11 @@ static byte    gList[5][11];        /* je Gruppe die Karten, hoechste zuerst */
 static byte    gLen[5];
 
 static void
+/* SetTables rechnet einmal je Spiel aus, zu welcher Gruppe jede Karte
+ * gehoert (Farbe oder Trumpf) und welchen Rang sie darin hat. Buben sind
+ * ausser bei Null immer Trumpf, bei Null gilt die natuerliche Reihenfolge
+ * ohne Trumpf. Danach sind Beats, MayPlay und das Ordnen nur noch
+ * Tabellenblicke statt Fallunterscheidungen je Karte. */
 SetTables(byte g)
 {
     static const byte nullOrd[8] = { 0, 1, 2, 5, 6, 3, 7, 4 };
@@ -204,6 +218,11 @@ MayPlay(const Play *s, word i)
  *              TakeTrick ihn einzieht.
  ***********************************************************************/
 static void
+/* PlayCard legt eine Karte in den Stich und merkt sich dabei gleich, wer
+ * eine Farbe nicht bedient hat (none). Diese Beobachtung ist spaeter
+ * Gold wert: Der starke Computer verteilt unbekannte Karten nur so, dass
+ * sie dazu passt (GuessHands), und die Faustregeln lesen daraus, wer
+ * stechen koennte. */
 PlayCard(Play *s, word i)
 {
     byte p = s->cur, *h = s->hand[p], c = h[i];
@@ -242,6 +261,11 @@ TakeTrick(Play *s)
 /* Spitzen: mit wie vielen oder ohne wie viele? cards: Bit c = Karte c.
  * *with = TRUE fuer "mit" */
 static word
+/* Spitzen zaehlen von oben: Kreuz-Bube, Pik-Bube und so weiter, bei
+ * Farbspielen danach die Trumpfkarten ab Ass. Gezaehlt wird die
+ * ununterbrochene Reihe mit oder ohne die oberste Karte; die erste
+ * Luecke beendet sie. cards enthaelt die Karten des Alleinspielers samt
+ * Skat, weil der Skat fuer die Spitzen mitzaehlt. */
 Matadors(dword cards, byte g, Boolean *with)
 {
     word i, n = 0, max = (g < G_GRAND) ? 11 : 4;
@@ -271,6 +295,11 @@ NullValue(byte mods)
 /* Mindestens erreichter Spielwert, wenn g mit mods gewonnen wird. Die
  * hoeheren Ansagen schliessen die kleineren ein. */
 static word
+/* Der Mindestspielwert: Spitzen plus eins, dazu Hand, Schneider,
+ * Schwarz und ouvert als Stufen, mal Grundwert. Hoehere Ansagen
+ * schliessen die kleineren ein, darum zaehlt Schneider angesagt zwei
+ * Stufen (gespielt und angesagt). Bei Null stehen die vier festen Werte
+ * in NullValue. */
 GameValue(dword cards, byte g, byte mods)
 {
     Boolean with;
@@ -288,6 +317,10 @@ GameValue(dword cards, byte g, byte mods)
 /* Naechster Reizwert ueber v. Moeglich sind alle Werte, die ein Spiel
  * haben kann. */
 static word
+/* Reizwerte sind nur Zahlen, die ein Spiel wirklich haben kann:
+ * Vielfache der Grundwerte und die vier Nullwerte. NextBid sucht den
+ * naechsten darueber; die Obergrenze 264 ist der hoechste erreichbare
+ * Wert. So kann niemand einen Wert reizen, den kein Spiel einloest. */
 NextBid(word v)
 {
     word i;
@@ -322,6 +355,12 @@ static Result  sRes;
  *              das kleinste Vielfache des Grundwerts, das reicht.
  ***********************************************************************/
 static void
+/* Judge rechnet das fertige Spiel ab: 61 Augen gewinnen, 90 ist
+ * Schneider, alle oder kein Stich ist Schwarz, angesagte Stufen muessen
+ * auch erreicht werden. Ueberreizt heisst: Der Spielwert bleibt unter
+ * dem Reizwert, dann gilt das kleinste Vielfache des Grundwerts, das den
+ * Reizwert erreicht, und das Spiel ist verloren. Null endet anders:
+ * Ein einziger Stich des Alleinspielers verliert. */
 Judge(void)
 {
     const Play *s = &sGame.pl;
@@ -363,6 +402,11 @@ Judge(void)
 
 /* Ergebnis auf die Liste schreiben. who = NUM_PL: eingepasst */
 static void
+/* WriteList schreibt das Ergebnis auf die Liste: gewonnen zaehlt den
+ * Spielwert, verloren den doppelten Abzug. Bei Turnierwertung kommen
+ * 50 Punkte fuer Gewinn oder Verlust dazu und je 40 fuer die Gegner
+ * eines Verlierers (Seeger-Fabian). Eingepasst (who = NUM_PL) schreibt
+ * eine Zeile ohne Punkte. */
 WriteList(byte who)
 {
     Entry *e = &sGame.list[sGame.done];
@@ -433,6 +477,12 @@ DealCards(void)
 /* Hand von Spieler p ordnen, wie man sie bei Spiel g haelt: links die
  * Truempfe, dann die Farben, abwechselnd schwarz und rot */
 static void
+/* Die Hand wird so geordnet, wie man sie haelt: Truempfe links, dann die
+ * Farben abwechselnd schwarz und rot, in jeder Gruppe absteigend. Der
+ * Schluessel packt Gruppe und Rang in eine Zahl, damit ein einfaches
+ * Einsortieren genuegt. Die Tabellen werden danach auf das laufende Spiel
+ * zurueckgestellt, weil SortHand auch fuer ein anderes Spiel ordnen darf
+ * (etwa Null-Ordnung waehrend des Reizens). */
 SortHand(word p, byte g)
 {
     static const byte place[4] = { 0, 2, 1, 3 };        /* Karo Pik Herz Kreuz */
@@ -478,6 +528,12 @@ static const sword putWeight[2] = { 2, 3 };
 
 /* Merkmale eines Blatts h aus n Karten fuer Spiel g (Farbe oder Grand) */
 static void
+/* Features beschreibt ein Blatt in 16 Merkmalen: Buben einzeln, kleine
+ * Truempfe, Trumpf-Ass und -Zehn, Fehlfarben, Asse mit und ohne Zehn,
+ * lange Farben, besetzte und blanke Zehnen, Verlierer und Koenige. Die
+ * Gewichte dazu stammen aus Probespielen (tools/lerne_gewichte.py); die
+ * Merkmale selbst sind Handwerksregeln des Skatspiels, keine gelernten
+ * Groessen. */
 Features(const byte *h, word n, byte g, sbyte *f)
 {
     word i, s, len[4];
@@ -524,6 +580,11 @@ Features(const byte *h, word n, byte g, sbyte *f)
 /* Merkmale fuer Null: In jeder Farbe ist die i-te Karte von unten sicher,
  * wenn hoechstens 2 * i kleinere moeglich sind. */
 static void
+/* Bei Null zaehlt, wie sicher jede Karte ist: In einer Farbe ist die
+ * i-te Karte von unten sicher, wenn hoechstens doppelt so viele kleinere
+ * Karten bei den Gegnern sein koennen. Luecken in der Reihe sind die
+ * Gefahr, blanke hohe Karten am gefaehrlichsten; genau das zaehlen die
+ * Merkmale hier. */
 NullFeatures(const byte *h, word n, sbyte *f)
 {
     static const byte nullOrd[8] = { 0, 1, 2, 5, 6, 3, 7, 4 };
@@ -562,6 +623,13 @@ NullFeatures(const byte *h, word n, sbyte *f)
 /* first = noch ohne Skat (zehn Karten auf der Hand, vor dem Reizen),
  * sonst nach dem Druecken; put = gedrueckte Augen */
 static sword
+/* HandScore ist die Schaetzung der Gewinnaussicht als logarithmische
+ * Chance mal 32: 0 heisst ausgeglichen, etwa 35 heisst drei Viertel.
+ * Vor dem Reizen (first) gelten andere Gewichte als nach dem Druecken,
+ * weil der Skat noch unbekannt ist; gedrueckte Augen zaehlen als sichere
+ * Punkte dazu. Die Gewichte sind aus tausenden Probespielen gelernt und
+ * stehen als Tabelle oben; ihre einzelnen Werte sind nicht von Hand
+ * begruendet. */
 HandScore(const byte *h, word n, byte g, Boolean first, word put)
 {
     sbyte f[NUM_FEAT];
@@ -597,6 +665,10 @@ CardBits(const byte *h, word n)
  *              bei der Turnierwertung
  ***********************************************************************/
 static sword
+/* Gain macht aus Aussicht und Spielwert den Erwartungswert auf der
+ * Liste, mit Turnierpunkten gerechnet. Damit lassen sich ein sicheres
+ * kleines und ein riskantes grosses Spiel vergleichen; Reizen, Druecken
+ * und Spielwahl entscheiden alle nach dieser einen Zahl. */
 Gain(sword e, word v)
 {
     /* Gewinnaussicht in Prozent fuer e = -128, -112 ... 128 */
@@ -620,6 +692,12 @@ Gain(sword e, word v)
  *              0 = er passt sofort.
  ***********************************************************************/
 static word
+/* So hoch reizt der Computer: Fuer jedes Spiel wird der Spielwert so
+ * lange gesenkt, bis der Erwartungswert die Schwelle der Spielstaerke
+ * erreicht; das hoechste verbleibende Gebot gilt. Der leichte Computer
+ * verschaetzt sich absichtlich um einen Zufallsbetrag, damit er nicht
+ * immer gleich und nicht immer richtig reizt. Die Schwellen sind
+ * Erfahrungswerte ohne dokumentierte Herkunft. */
 MaxBid(word p, word lv)
 {
     static const sbyte least[3] = { 12, -6, -6 };       /* je Spielstaerke */
@@ -651,6 +729,12 @@ MaxBid(word p, word lv)
  *              wird, was dabei im Mittel auf der Liste steht.
  ***********************************************************************/
 static byte
+/* Nach dem Aufnehmen des Skats werden alle 66 Druckmoeglichkeiten mal
+ * sechs Spiele bewertet und die beste nach Erwartungswert genommen.
+ * Buben duerfen ausser bei Null nicht gedrueckt werden, weil sie Trumpf
+ * sind. Reicht der Spielwert nicht ans Gebot, wird die Aussicht stark
+ * abgewertet: Ueberreizen ist fast immer ein Verlust, ausser Schneider
+ * rettet den Wert noch. */
 PlanGame(word p, word *a, word *b)
 {
     const byte *h = sGame.pl.hand[p];
@@ -728,6 +812,12 @@ IsMaster(byte c)
 /* Null: der Alleinspieler will keinen Stich, die anderen wollen ihm einen
  * geben. Bewertet Karte c, hoeher = besser. */
 static sword
+/* Die Faustregeln fuer Null, getrennt nach Alleinspieler und Gegnern und
+ * nach der Lage im Stich: Der Alleinspieler will unter dem Stich bleiben
+ * oder knapp darueber, die Gegner wollen ihm einen Stich geben und
+ * spielen darum klein in seine Farben, aber nicht in seine Fehlfarbe.
+ * Die Punktzahlen sind abgestimmte Erfahrungswerte; ihre genaue Herkunft
+ * steht nicht im Code. */
 NullWorth(const Play *s, byte c)
 {
     byte  p = s->cur, best;
@@ -766,6 +856,12 @@ NullWorth(const Play *s, byte c)
  *              len     so viele Karten hat er in der Gruppe von c
  ***********************************************************************/
 static sword
+/* Die Faustregeln fuer Farbe und Grand: Ausspielen, zugeben als Zweiter
+ * oder als Letzter, Partner oder Gegner hat den Stich, Trumpf ziehen
+ * oder schonen. Bewertet wird in Augen und Zukunftswert der Karte
+ * (keep); der Partner wird nie ueberstochen, wenn der Stich ihm schon
+ * sicher gehoert. Wie bei NullWorth sind die Zahlen Erfahrungswerte aus
+ * Probespielen und Abstimmung, nicht aus einer Formel abgeleitet. */
 Worth(const Play *s, byte c, word mine, word out, word len)
 {
     byte    p = s->cur, best, w;
@@ -832,6 +928,11 @@ Worth(const Play *s, byte c, word mine, word out, word len)
  * HINWEIS:     Benutzt nur, was dieser Spieler auch wissen kann.
  ***********************************************************************/
 static word
+/* QuickCard waehlt nach den Faustregeln und benutzt nur, was der Spieler
+ * wissen kann: eigene Karten, gefallene Karten und wer was nicht bedient
+ * hat. Darum darf dieselbe Funktion auch in den Proben des starken
+ * Computers und fuer den Tipp laufen, ohne dass jemand in fremde Karten
+ * schaut. */
 QuickCard(const Play *s)
 {
     byte        p = s->cur, c, lens[5];
@@ -891,6 +992,11 @@ ThinkStart(void)
 /* Unbekannte Karten zufaellig verteilen. s = Spielstand aus Sicht von
  * Spieler s->cur; danach steht dort eine moegliche Verteilung. */
 static void
+/* Der starke Computer raet die Verteilung der unbekannten Karten, aber
+ * nicht blind: Gefallene, eigene und bei ouvert die offenen Karten sind
+ * fest, und wer eine Farbe nicht bedient hat, bekommt sie nicht. Nur im
+ * letzten Versuch faellt diese Bedingung, damit es immer eine Verteilung
+ * gibt, auch wenn die Beobachtungen widerspruechlich waeren. */
 GuessHands(Play *s)
 {
     byte    pool[NUM_CARDS], used[NUM_CARDS], me = s->cur, c, q;
@@ -934,6 +1040,11 @@ GuessHands(Play *s)
 
 /* So gut ist das Ende s fuer den Alleinspieler */
 static sword
+/* Outcome bewertet ein zu Ende gespieltes Probespiel: Augen plus
+ * Zuschlaege fuer Gewinnen, Schneider und das Vermeiden von Schneider
+ * gegen sich. So zieht der starke Computer nicht nur auf Augen, sondern
+ * auf die Stufen, die auf der Liste zaehlen; bei angesagtem Schneider
+ * oder Schwarz zaehlt fast nur noch das Erreichen. */
 Outcome(const Play *s)
 {
     sword v = s->pts;
@@ -959,6 +1070,11 @@ TryOut(Play *s)
 }
 
 static void
+/* Ein Versuch: unbekannte Karten einmal verteilen, dann jede erlaubte
+ * Karte in einer Kopie des Stands spielen und das Spiel mit den
+ * Faustregeln zu Ende spielen lassen. Alle Karten sehen dieselbe
+ * Verteilung, damit der Vergleich fair ist; die Summen je Karte wachsen
+ * ueber die Versuche, ThinkEnd nimmt die beste. */
 ThinkMore(const Play *now)
 {
     static Play deal, t;
@@ -1022,6 +1138,10 @@ EasyCard(const Play *s)
  * VORAUSSETZUNG: sGame.pl.decl, .skat, .mods stehen fest
  ***********************************************************************/
 static void
+/* StartPlay stellt den Abspielstand her: Tabellen fuer das angesagte
+ * Spiel, Augen des Skats schon beim Alleinspieler, seine Karten samt
+ * Skat als Maske fuer die Spitzen und Vorhand kommt heraus. Ab hier
+ * aendert nur noch PlayCard und TakeTrick den Stand. */
 StartPlay(void)
 {
     Play *s = &sGame.pl;

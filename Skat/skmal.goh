@@ -153,6 +153,10 @@ CornerAt(sword y)
 }
 
 static void
+/* Eine Zeile Tisch: Holz, Filz, Holz, mit runden Filzecken aus der
+ * corner-Tabelle. Die Muster laufen mit einer Verschiebung je Zeile, die
+ * am Tisch klebt und nicht am Teilstueck, damit die Maserung bei
+ * Teilbildern nicht springt. */
 TableBox(sword l, sword t, sword r, sword b)
 {
     sword fl, fr, q;
@@ -196,6 +200,10 @@ FrameBox(sword l, sword t, sword r, sword b, sword w, byte col)
 
 /* Bild nr malen, linke obere Ecke bei x, y */
 static void
+/* Bilder aus den erzeugten Dateien werden zeilenweise kopiert, wobei 0
+ * den Untergrund stehen laesst und Stufen 1 bis 7 ueber die Schattentabelle
+ * laufen. Der Bilderblock wird nur fuer den Aufruf gesperrt, damit GEOS
+ * ihn danach auslagern darf. */
 DrawSprite(word nr, sword x, sword y)
 {
     const Sprite *q = SPR(nr);
@@ -213,6 +221,10 @@ DrawSprite(word nr, sword x, sword y)
 /* Zeichen aus Stufen malen, Mitte bei x, y: 1 .. 7 = Papier .. Druckfarbe.
  * turn = auf den Kopf gestellt */
 static void
+/* Zeichen und Bilder der Karten sind Stufenbilder: 0 ist durchsichtig,
+ * 1 bis 7 geht von Papier bis Druckfarbe, in Rot oder Schwarz. turn liest
+ * das Bild von hinten und stellt es damit auf den Kopf, fuer die untere
+ * rechte Ecke der Karte, ohne ein zweites Bild zu brauchen. */
 DrawInk(word nr, sword x, sword y, Boolean red, Boolean turn)
 {
     const Sprite *q = SPR(nr);
@@ -260,6 +272,11 @@ static const byte pipY[4][10] = {
 
 /* Karte c, Ecke bei x, y; big = grosse Ausgabe, up = offen */
 static void
+/* Eine Karte wird aus Teilen zusammengesetzt: Papier oder Rueckseite,
+ * Bildzeichen in der Mitte oder Figur, Wert und Farbe in zwei Ecken.
+ * Kleine Karten zeigen nur Wert, Farbe und ein grosses Zeichen, damit sie
+ * lesbar bleiben. Die Lagen der Zeichen stehen in Prozent der Karte, also
+ * unabhaengig vom Massstab. */
 DrawCard(byte c, sword x, sword y, Boolean big, Boolean up)
 {
     byte    s = SUIT(c), r = RANK(c);
@@ -337,6 +354,11 @@ static word      tmpRow[152];           /* Anfang jeder Zeile */
  *              high    Hoehe ueber dem Tisch in Punkten (fuer den Schatten)
  ***********************************************************************/
 static void
+/* Fliegende Karten werden einmal gerade und gross in einen Block gemalt
+ * und von dort gedreht, gewendet und verkleinert uebertragen: Jeder Punkt
+ * des Ziels rechnet zurueck, welcher Punkt der Karte dort liegt. Zwei
+ * Durchlaeufe malen erst den Schatten, dann die Karte. Der Block wird
+ * wiederverwendet, solange dieselbe Karte dieselbe Seite zeigt. */
 DrawFlying(byte c, sword cx, sword cy, word size, byte ang, word face, sword high)
 {
     Boolean up = (face >= 128);
@@ -443,6 +465,10 @@ CanvasOpen(sword l, sword t, sword r, sword b)
 /* Fertiges Stueck mit curGs auf den Bildschirm bringen. Bei COL_RGB und
  * COL_16 muss die Breite durch 4 teilbar sein. */
 static void
+/* CanvasShow macht aus den eigenen Farbnummern das, was der Bildschirm
+ * kann: mit eigener Palette unveraendert, sonst ueber die Rastertabellen
+ * auf 256 oder 16 Farben, bei 16 Farben zwei Punkte in ein Byte. Erst
+ * beim Zeigen faellt diese Entscheidung; gemalt wird immer gleich. */
 CanvasShow(void)
 {
     Bitmap  *bm;

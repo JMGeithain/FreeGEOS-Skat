@@ -95,6 +95,10 @@ DatLoad(FileHandle fh, word more, word *len)
 /* Block name in der geladenen Datei suchen. RUECKGABE: Lage seines Kopfes;
  * len = gibt es nicht. Was hinten nicht mehr passt, wird abgeschnitten. */
 static word
+/* Bloecke werden der Reihe nach durchsucht; ein Block, der nicht mehr
+ * ganz in die Datei passt, gilt als beschaedigt und schneidet den Rest ab.
+ * So bleibt eine halb geschriebene Datei lesbar, statt dass alles
+ * verloren ist. */
 DatFind(const byte *p, word *len, const char *name)
 {
     const DatHead *h;
@@ -120,6 +124,10 @@ DatFind(const byte *p, word *len, const char *name)
  * RUECKGABE:   TRUE = hat geklappt
  ***********************************************************************/
 static Boolean
+/* Schreiben heisst: ganze Datei laden, alten Block gleichen Namens
+ * herausnehmen, neuen hinten anhaengen und alles zurueckschreiben. Bei
+ * hoechstens DAT_MAX Bytes ist das billig und erspart eine Verwaltung
+ * freier Stellen in der Datei. */
 WriteBlock(const char *name, const void *data, word size)
 {
     FileHandle fh = DatOpen(TRUE);
@@ -194,6 +202,10 @@ DatRead(const char *name, void *data, word size)
  * RUECKGABE:   TRUE = da und genau so gross
  ***********************************************************************/
 static Boolean
+/* Lesen mit Umzug: Steht der Block noch in der GEOS.INI aus einer
+ * frueheren Fassung, wird er einmal in die Datei uebernommen und aus der
+ * GEOS.INI geloescht. Gelesen wird nur, wenn die Groesse genau stimmt;
+ * ein Block anderer Groesse gehoert zu einer anderen Fassung. */
 ReadBlock(const char *name, void *data, word size)
 {
     word    got = 0;

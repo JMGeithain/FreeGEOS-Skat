@@ -285,6 +285,10 @@ PaintRow(word p)
 
 /* Was wird gespielt? y = Oberkante */
 static void
+/* Was gespielt wird: Spiel und Zusaetze, Alleinspieler und Reizwert,
+ * Stichnummer und auf Wunsch die Augen. Die Augen des Skats bleiben
+ * geheim; gezaehlt werden nur die schon gefallenen Karten, darum wird
+ * der Skat hier wieder abgezogen. */
 PaintGameInfo(sword y)
 {
     sword       l = bW + Z(7);
@@ -350,6 +354,10 @@ PaintGameInfo(sword y)
  *              sind die letzten zu sehen.
  ***********************************************************************/
 static void
+/* Der Skatblock wie auf Papier: je Spiel eine Zeile, der neue Punktestand
+ * steht in der Spalte des Alleinspielers, eingepasste Spiele als Wort.
+ * Passen nicht alle Zeilen, sind die letzten zu sehen; die Summen werden
+ * aber von Anfang an mitgerechnet, damit die Staende stimmen. */
 PaintBlock(sword t, sword b)
 {
     sword sum[NUM_PL], l = bW + Z(7), r = W - Z(7), x[4], y, step = Z(11);
@@ -402,6 +410,9 @@ PaintBlock(sword t, sword b)
 
 /* Teile von SIDE_... neu zeichnen */
 static void
+/* Die Seitentafel in Teilen: Spielerzeilen, Spielinfo, Mitteilung,
+ * Block und Knoepfe. parts sagt, was sich geaendert hat; nur das wird neu
+ * gezeichnet. SIDE_ALL malt den Hintergrund gleich mit. */
 PaintSide(word parts)
 {
     word    i;
@@ -533,6 +544,10 @@ CanDeclare(void)
 #define BACK_STEP   ((smallW + Z(3) + 7) & ~7)
 
 static void
+/* BuildPanel legt fuer die offene Tafel Lage und Knoepfe fest; Zeichnen
+ * und Klicken benutzen dieselbe Liste pb, damit ein Knopf genau dort
+ * wirkt, wo er zu sehen ist. Die Tafellage liegt auf dem 8-Punkte-Raster,
+ * weil Compose daneben in diesem Raster arbeitet. */
 BuildPanel(void)
 {
     sword w = Z(320), h = Z(186), l, y, i, q;
@@ -691,6 +706,10 @@ TCount(void)
 
 /* Abrechnung nach jedem Spiel */
 static void
+/* Die Abrechnung erklaert das Ergebnis in Worten: Spiel, Spitzen und
+ * Stufen als Rechnung, Reizwert, gewonnen oder verloren, ueberreizt oder
+ * doppelt. Die Zahlen kommen aus sRes (Judge); hier wird nichts neu
+ * gerechnet, nur gezeigt. */
 PaintResult(void)
 {
     sword l = pn.l + Z(16), r = pn.r - Z(16), y = pn.t + Z(29), x;
@@ -797,6 +816,9 @@ PaintDeclare(void)
 }
 
 static void
+/* Alle Tafeln an einer Stelle: Begruessung, Reizen, Skatfrage, Ansage,
+ * Abrechnung, Endstand, letzter Stich, Rueckseiten und Statistik. Welche
+ * Knoepfe es gibt, steht in BuildPanel; hier steht nur, was zu sehen ist. */
 PaintPanel(void)
 {
     static const optr help[4] = { @StrTitel1, @StrTitel2, @StrTitel3, @StrTitel4 };
