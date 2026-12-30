@@ -1,5 +1,11 @@
-SKAT 1.1 FöR FREEGEOS
-=====================
+SKAT 1.1.4 FöR FREEGEOS
+=======================
+
+NEU IN 1.1.4
+  Altenburger Blatt im MenÅ Optionen umschaltbar: Schellen,
+  Rot, GrÅn und Eichel mit Unter und Ober (U/O) statt Karo,
+  Herz, Pik und Kreuz mit Bube und Dame. Hilfe ausfÅhrlicher
+  mit neuen Themen. Von Johannes bestÑtigt und hochgeladen.
 
 Skat fÅr einen Menschen und zwei Computer nach den Regeln der
 Internationalen Skatordnung: reizen, drÅcken, ansagen, spielen, eine Liste
@@ -8,6 +14,9 @@ schreiben.
 INSTALLATION
   SKAT.GEO in den Ordner WORLD der FreeGEOS-Installation kopieren und im
   GeoManager "Skat" îffnen. SKATEC.GEO ist die FehlerprÅf-Version.
+  SKATH.000 (Skat Hilfe) aus fertig\ nach USERDATA\HELP kopieren,
+  F1 oder das Fragezeichen in der Titelleiste îffnet die Hilfe.
+  Nur eine Sprachfassung mit demselben Langnamen darf dort liegen.
 
 BEDIENUNG
   Karte anklicken oder hochziehen      ausspielen, in den Skat drÅcken
@@ -21,11 +30,15 @@ BEDIENUNG
   R                                    KartenrÅckseite aussuchen
   N oder F2                            neue Liste
   T, G, V                              Tîne, Blinzeln, volle Fenstergrî·e
+  F1                                   Hilfe îffnen (auch Fragezeichen)
 
 USERDATA\SKAT.DAT       Spielstand, Statistik und Namen
 GEOS.INI  [Skat]        RÅckseite, Optionen
+USERDATA\HELP\SKATH.000 Hilfe (Skat Hilfe)
 
 Figurenkarten und RÅckseiten stammen aus GeoDeck, dem Kartensatz von FreeGEOS
 (Apache License 2.0).
+
+Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)
 
 2026 (c) by Mîllerjaner - Johannes Mîller, Syhra
