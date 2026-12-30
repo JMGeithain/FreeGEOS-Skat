@@ -218,6 +218,61 @@ DrawSprite(word nr, sword x, sword y)
     MemUnlock(OptrToHandle(q->data));
 }
 
+/* ---------- Altenburger Blatt (eigene Zeichen, keine Vorlagen) ----------
+ * Schellen (gelbe Schelle), Rot (Herz wie bisher), Gruen (Blatt),
+ * Eichel. Die Zeichen werden aus Zeilenstuecken zusammengesetzt, damit
+ * kein zweiter Bildsatz noetig ist; Mitte bei x, y, Breite w, Hoehe h. */
+static void
+AltRow(sword x, sword y, sword half, byte col)
+{
+    if (half < 1) half = 1;
+    FillBox(x - half, y, x + half, y + 1, col);
+}
+static void
+DrawAltPip(byte suit, sword x, sword y, sword w, sword h, Boolean turn)
+{
+    /* Farben aus der eigenen Palette: Gold, Rot, Gruen, Braun */
+    static const byte altCol[4] = { C_GOLD + 5, C_SUIT + 15, C_CARD + 2, C_CARD + 6 };
+    byte col = altCol[suit & 3];
+    sword i, half, top = y - h / 2;
+    for (i = 0; i < h; i++) {
+        sword row = turn ? h - 1 - i : i;   /* untere Ecke: Kopfstand */
+        sword dy = row - h / 2;         /* -h/2 .. h/2 */
+        sword ady = dy < 0 ? -dy : dy;
+        if (suit == 0) {                /* Schelle: Knopf, Koerper, Rand */
+            if (row < h / 6) half = w / 8;
+            else if (row > h * 5 / 6) half = w / 2;
+            else half = w / 5 + (w / 4) * row / h;
+        } else if (suit == 2) {         /* Blatt: spitz oben und unten */
+            half = (w / 2) * (h * h / 4 - ady * ady) / (h * h / 4 + 1) + 1;
+            if (half < w / 4) half = w / 4 + half / 2;
+        } else {                        /* Eichel: Kappe oben, Koerper */
+            if (row < h / 5) half = w / 3;
+            else if (row < h * 2 / 5) half = w / 2;
+            else half = (w / 2) * (h - row) / (h * 3 / 5 + 1) + 1;
+        }
+        AltRow(x, top + i, half, col);
+    }
+    if (suit == 0)                      /* Kloeppel unter der Schelle */
+        FillBox(x - w / 8, top + h, x + w / 8 + 1, top + h + h / 8 + 1, col);
+    if (suit == 2)                      /* Stiel */
+        FillBox(x - 1, top + h - h / 6, x + 2, top + h + h / 8, C_CARD + 6);
+    if (suit == 3)                      /* Stiel der Eichel */
+        FillBox(x - 1, top - h / 8, x + 2, top + 1, C_CARD + 6);
+}
+/* Rangbuchstaben des deutschen Blatts: U = Unter, O = Ober */
+static void
+DrawAltRank(Boolean ober, sword x, sword y, sword w, sword h, byte col, Boolean turn)
+{
+    sword t = w / 5 + 1;                /* Strichstaerke */
+    sword l = x - w / 2, tp = y - h / 2;
+    (void) turn;
+    FillBox(l, tp, l + t, tp + h, col);
+    FillBox(l + w - t, tp, l + w, tp + h, col);
+    if (ober) FillBox(l, tp, l + w, tp + t, col);
+    FillBox(l, tp + h - t, l + w, tp + h, col);
+}
+
 /* Zeichen aus Stufen malen, Mitte bei x, y: 1 .. 7 = Papier .. Druckfarbe.
  * turn = auf den Kopf gestellt */
 static void
@@ -233,6 +288,20 @@ DrawInk(word nr, sword x, sword y, Boolean red, Boolean turn)
     byte *d, base = (byte) (C_SUIT + (red ? 8 : 0));
     word  n;
 
+    if (sOpts & OPT_ALT) {
+        /* Altenburger Blatt: Farbzeichen und U/O selbst malen.
+         * Rot (1) bleibt das Herz aus dem Bildsatz. */
+        if (nr >= SP_PIP && nr < SP_PIP + 20 && ((nr - SP_PIP) & 3) != 1) {
+            DrawAltPip((byte) ((nr - SP_PIP) & 3), x, y, q->w, q->h, turn);
+            return;
+        }
+        if ((nr == SP_RANK + 3 || nr == SP_RANK + 7 ||
+             nr == SP_RANK_S + 3 || nr == SP_RANK_S + 7)) {
+            DrawAltRank(nr == SP_RANK + 3 || nr == SP_RANK_S + 3, x, y,
+                        q->w, q->h, (byte) (C_SUIT + (red ? 15 : 7)), turn);
+            return;
+        }
+    }
     x -= (sword) q->w / 2;
     y -= (sword) q->h / 2;
     l = x;
@@ -280,7 +349,7 @@ static void
 DrawCard(byte c, sword x, sword y, Boolean big, Boolean up)
 {
     byte    s = SUIT(c), r = RANK(c);
-    Boolean red = (s < 2);
+    Boolean red = (sOpts & OPT_ALT) ? (s == 1) : (s < 2);
     word    i, k, n;
     sword   w, h;
 
@@ -301,6 +370,16 @@ DrawCard(byte c, sword x, sword y, Boolean big, Boolean up)
     else if (r == 3 || r == 4 || r == R_BUBE) {
         k = s * 3 + (r == R_BUBE ? 2 : r - 3);
         DrawSprite(SP_COURT + k, x + courtAt[sz - 2][k][0], y + courtAt[sz - 2][k][1]);
+        if (sOpts & OPT_ALT) {
+            /* Eckzeichen stecken im Figurenbild: mit Papier
+             * uebermalen, Rang und Zeichen unten neu setzen */
+            FillBox(x + 2, y + 2, x + w / 4, y + h / 3, C_PAPER);
+            FillBox(x + w - w / 4, y + h - h / 3, x + w - 2, y + h - 2, C_PAPER);
+            if (s != 1) {               /* Zeichen in der Figur */
+                DrawAltPip(s, x + w * 36 / 100, y + h * 20 / 100, w / 4, h / 6, FALSE);
+                DrawAltPip(s, x + w * 64 / 100, y + h * 80 / 100, w / 4, h / 6, TRUE);
+            }
+        }
     } else {
         k = (r == 5) ? 3 : r;
         n = k + 7;

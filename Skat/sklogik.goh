@@ -904,8 +904,9 @@ HumanPlay(byte c)
     }
     if (!MayPlay(&sGame.pl, i)) {
         static const optr must[5] = { @StrMussKaro, @StrMussHerz, @StrMussPik, @StrMussKreuz, @StrMussTrumpf };
+        static const optr mustAlt[5] = { @StrMussSchellen, @StrMussRot, @StrMussGruen, @StrMussEichel, @StrMussTrumpf };
         Snd(SND_NO);
-        SetMsg(NULL, must[tGrp[sGame.pl.trick[0]]], 0, TRUE);
+        SetMsg(NULL, (sOpts & OPT_ALT) ? mustAlt[tGrp[sGame.pl.trick[0]]] : must[tGrp[sGame.pl.trick[0]]], 0, TRUE);
         Select(NO_CARD);
         return;
     }

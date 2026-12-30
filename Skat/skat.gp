@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   Skat 1.1 fuer FreeGEOS
+#  PROJEKT:   Skat 1.1.3 fuer FreeGEOS
 #  DATEI:     skat.gp  -  Geode-Parameter fuer den GLUE-Linker
 #
 ##############################################################################

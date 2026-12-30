@@ -195,12 +195,17 @@ Bevel(sword l, sword t, sword r, sword b, Boolean raised, word fill)
 static const optr gameName[NUM_GAMES] = {
     @StrKaro, @StrHerz, @StrPik, @StrKreuz, @StrGrand, @StrNull
 };
+/* Altenburger Blatt: Schellen statt Karo, Rot, Gruen, Eichel */
+static const optr gameNameAlt[NUM_GAMES] = {
+    @StrSchellen, @StrRot, @StrGruen, @StrEichel, @StrGrand, @StrNull
+};
+#define GAME_NAME(g) ((sOpts & OPT_ALT) ? gameNameAlt[g] : gameName[g])
 
 /* "Kreuz Hand Schneider" an tBuf haengen */
 static void
 TGame(byte g, byte mods)
 {
-    TStr(STR(gameName[g]));
+    TStr(STR(GAME_NAME(g)));
     if (mods & MOD_HAND) TStr(STR(@StrHand));
     if (mods & MOD_OUVERT) TStr(STR(@StrOuvert));
     else if (mods & MOD_SCHW) TStr(STR(@StrSchwarz));
@@ -592,7 +597,7 @@ BuildPanel(void)
         for (i = 0; i < 6; i++) {               /* Kreuz zuerst */
             byte g = (byte) (i < 4 ? 3 - i : i);
             k = AddBtn((byte) (PB_GAME + g), l + Z(11) + i * q, y + Z(28), q - Z(3), Z(21),
-                       gameName[g]);
+                       GAME_NAME(g));
             k->sel = (g == sGame.game);
         }
         q = (w - Z(22)) / 4;
