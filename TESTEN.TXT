@@ -1,0 +1,34 @@
+Skat 1.1.4 testen
+==================
+
+INSTALLATION
+  fertig\skat.geo (1.189.230 Byte) ODER fertig\skatec.geo
+  (1.210.606 Byte, EC) nach WORLD kopieren - nur eine Fassung.
+  Dazu fertig\SKATH.000 (Skat Hilfe, 23.704 Byte)
+  nach USERDATA\HELP kopieren.
+
+TEST (Reihenfolge einhalten, bei Fehler hier stoppen und
+Fehlercode/Screenshot melden)
+  1. Skat starten, BegrÅ·ung mit Leertaste wegklicken:
+     Karten sind gegeben, es wird gereizt.
+  2. F1 drÅcken: Hilfe îffnet sich mit der Inhaltsseite
+     (SKAT, Themen Karten bis Liste als Links), kein Absturz.
+     (Bis 1.1 lîste F1 die Hilfe selbst aus; KR-09-Gefahr
+     wie bei GeoWeihnacht 1.3, sobald die Hilfe installiert
+     war.)
+  3. Thema "Spielwert" anklicken, Seite lesen (Umlaute:
+     ZÑhl, TrÅmpfen), Contents, Hilfe schlie·en.
+  4. "?" oben rechts in der Titelleiste: dieselbe Hilfe,
+     wieder schlie·en.
+  5. Reizen: mit J weiterreizen oder mit P passen, bis
+     das Spiel lÑuft; eine Karte ausspielen.
+  6. File > Info Åber Skat: Version 1.1.4 und Zeile "Programmiert mit Hilfe von KI
+     (Muse, ChatGPT und Claude)", mit ESC schlie·en,
+     erneut îffnen, mit OK schlie·en.
+  7. Skat schlie·en.
+
+NEU IN 1.1.3: GSEndString() am Ende der Logo-GString
+(Schraffur im Info-Fenster). Info-Fenster 5x oeffnen,
+ESC und OK abwechselnd, keine Schraffur, Logo transparent,
+KI-Zeile vollstaendig. Lokal, nichts hochgeladen;
+Johannes' Retest entscheidet.
