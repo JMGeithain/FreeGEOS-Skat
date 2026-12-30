@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Skat 1.1.4 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.2 fuer FreeGEOS
  *  DATEI:     skat.goc  -  Hauptdatei: Klassen, Oberflaeche, Nachrichten
  *
  *  Skat fuer einen Menschen und zwei Computer nach der Internationalen
@@ -8,6 +8,7 @@
  *
  *  SPDX-License-Identifier: Apache-2.0
  *  2026 (c) Johannes Moeller, Syhra
+ *  Altenburger Blatt: Gunter Gerhardt, CC BY-SA 3.0
  *  Figurenkarten und Rueckseiten: GeoDeck, Kartensatz von FreeGEOS
  *
  ***********************************************************************/
@@ -403,17 +404,19 @@
 @object GenInteractionClass SKAboutDialog = {
     GI_visMoniker = "Info \237ber Skat";
     GI_comp = @SKAboutLine1, @SKAboutLine2, @SKAboutLogoGlyph,
-              @SKAboutLine4, @SKAboutLine5, @SKAboutLine6, @SKAboutOK;
+              @SKAboutLine4, @SKAboutLine5, @SKAboutLine7, @SKAboutLine6, @SKAboutOK;
     GII_visibility = GIV_DIALOG;
     GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
     HINT_CENTER_CHILDREN_HORIZONTALLY;
     HINT_MINIMUM_SIZE = { SST_PIXELS | 200, 0, 0 };     /* ganzer Titel */
 }
 @object GenGlyphClass SKAboutLine1 = { GI_visMoniker = "Skat"; }
-@object GenGlyphClass SKAboutLine2 = { GI_visMoniker = "Version 1.1.4"; }
+@object GenGlyphClass SKAboutLine2 = { GI_visMoniker = "Version 1.2"; }
 @object GenGlyphClass SKAboutLogoGlyph = { GI_visMoniker = list { @SKAboutLogo }; }
 @object GenGlyphClass SKAboutLine4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
 @object GenGlyphClass SKAboutLine5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
+/* Die Lizenz CC BY-SA verlangt, den Zeichner zu nennen */
+@object GenGlyphClass SKAboutLine7 = { GI_visMoniker = "Altenburger Blatt: Gunter Gerhardt, CC BY-SA 3.0"; }
 /* KI-Zeile (Johannes, 28.12.2026): ehrlich sagen, dass das
  * Programm mit Hilfe von KI entstanden ist. Sie steht als
  * letzte Zeile vor dem OK-Knopf; uebrige Info und Logo

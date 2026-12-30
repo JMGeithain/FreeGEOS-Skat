@@ -1,9 +1,9 @@
-Skat 1.1.4 testen
+Skat 1.2 testen
 ==================
 
 INSTALLATION
-  fertig\skat.geo (1.189.230 Byte) ODER fertig\skatec.geo
-  (1.210.606 Byte, EC) nach WORLD kopieren - nur eine Fassung.
+  fertig\skat.geo (1.573.732 Byte) ODER fertig\skatec.geo
+  (1.594.900 Byte, EC) nach WORLD kopieren - nur eine Fassung.
   Dazu fertig\SKATH.000 (Skat Hilfe, 23.704 Byte)
   nach USERDATA\HELP kopieren.
 
@@ -22,7 +22,7 @@ Fehlercode/Screenshot melden)
      wieder schlieáen.
   5. Reizen: mit J weiterreizen oder mit P passen, bis
      das Spiel l„uft; eine Karte ausspielen.
-  6. File > Info ber Skat: Version 1.1.4 und Zeile "Programmiert mit Hilfe von KI
+  6. File > Info ber Skat: Version 1.2 und Zeile "Programmiert mit Hilfe von KI
      (Muse, ChatGPT und Claude)", mit ESC schlieáen,
      erneut ”ffnen, mit OK schlieáen.
   7. Skat schlieáen.
@@ -32,3 +32,8 @@ NEU IN 1.1.3: GSEndString() am Ende der Logo-GString
 ESC und OK abwechselnd, keine Schraffur, Logo transparent,
 KI-Zeile vollstaendig. Lokal, nichts hochgeladen;
 Johannes' Retest entscheidet.
+
+NEU IN 1.2: Altenburger Blatt mit den Karten von Gunter Gerhardt.
+Optionen > Altenburger Blatt ein- und ausschalten, auch mitten im
+Spiel. Info-Fenster: neue Zeile "Altenburger Blatt: Gunter
+Gerhardt, CC BY-SA 3.0".

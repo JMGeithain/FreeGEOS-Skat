@@ -1,11 +1,12 @@
 """Bilder fuer Skat: Karten, Figuren, Bierkruege.
 Die zwoelf Figurenkarten und vierzehn Rueckseiten stammen aus GeoDeck, dem
 Kartensatz von FreeGEOS (Appl/Art/Decks/GeoDeck, Apache License 2.0); sie
-werden hier aus den .asm-Dateien gelesen. Alles andere ist neu gemalt.
+werden hier aus den .asm-Dateien gelesen. Das deutsche Blatt zeichnete Gunter
+Gerhardt (CC BY-SA 3.0), siehe tools/deutsches-blatt/LIZENZ.txt. Alles andere ist neu gemalt.
 Copyright 2026 Johannes Moeller, Syhra - Apache License 2.0"""
 import numpy as np, cairocffi as cairo, math, re, os
 from PIL import Image
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, label
 DECK = os.environ.get('GEODECK', os.path.join(os.environ.get('ROOT_DIR','/home/claude/pcgeos'),'Appl/Art/Decks/GeoDeck'))
 SS = 4; pi = math.pi
 # Die 16 Farben von GeoDeck, etwas weicher: 0 Schwarz ... 15 Weiss (= Kartenpapier)
@@ -210,3 +211,25 @@ def alpen(w,h):
         for i in range(8): a = i*pi/4; ell(k,x+2.7*math.cos(a),y+2.7*math.sin(a),2.2,.95,'f4f2e4',rot=a)
         ell(k,x,y,1.5,1.5,'f0c040')
     return c.out()
+
+# ------------------------------------------------------------- Deutsches Blatt
+GERMAN = os.path.join(os.path.dirname(os.path.abspath(__file__)),'deutsches-blatt'); GSUIT = ('schellen','rot','gruen','eichel')
+GCOL = ('b06a00','c4161c','1c7a2c','20308c')             # Wertschilder
+def german(s,r):
+    """Vorlage auf weissem Grund, Farben etwas weicher; r = 7 8 9 o k 10 a u"""
+    i = Image.open(os.path.join(GERMAN,'%s-%s.png'%(GSUIT[s],r))).convert('RGBA'); w = Image.new('RGBA',i.size,'white'); w.alpha_composite(i)
+    a = np.array(w)[...,:3].astype(float); g = a@[.3,.59,.11]; a = a*.84+g[...,None]*.10+.06*np.array([255,236,206]); return a*EGA[15]/a.max((0,1))
+def shrink(a,w,h): return np.clip(np.stack([np.array(Image.fromarray(a[...,i].astype(np.float32)).resize((w,h),Image.LANCZOS)) for i in range(3)],-1),0,255)
+def gcard(s,r,sz):
+    """obere Haelfte einer Karte; die untere ist dieselbe, auf den Kopf gestellt"""
+    w,h = SIZE[sz]; q = w/71; p = paper(w,h); a = german(s,r); a = shrink(a[14:-14],w,h); m = int(2*q+.5); p[m:h-m,m:w-m,:3] = a[m:h-m,m:w-m]
+    c = cv(w,h); k = c.k; ell(k,8.8*q,15.6*q,7.7*q,9.6*q,'20201c'); ell(k,8.8*q,15.6*q,6.9*q,8.8*q,GCOL[s])
+    k.select_font_face('DejaVu Sans',0,1); k.set_font_size(100); t = r.upper(); x,y,W,H = k.text_extents(t)[:4]; f = 11.2*q/73; g = min(f,10.4*q/W)
+    k.translate(8.8*q-g*(x+W/2),15.6*q+11.2*q/2); k.scale(g,f); k.set_source_rgb(1,1,1); k.move_to(0,0); k.show_text(t)
+    o = c.out(); al = o[...,3:]/255; p[...,:3] = p[...,:3]*(1-al)+o[...,:3]*al; return p[:h//2]
+def gpip(s,h):
+    """einzelnes Farbzeichen, h Punkte hoch, vom Papier freigestellt"""
+    a = german(s,'a')[int(779*.285):int(779*.435),int(500*.40):int(500*.60)].copy(); d = np.abs(a-a[3,int(50)]).sum(-1); # aus dem Schild im Ass
+    n,_ = label(d >= 60); n = n == np.bincount(n.ravel())[1:].argmax()+1; a[~n] = EGA[15]; d = np.where(n,d,0)      # nur das Zeichen, nicht der Rand
+    y = np.nonzero((d>60).any(1))[0]; x = np.nonzero((d>60).any(0))[0]; a = a[y[0]:y[-1]+1,x[0]:x[-1]+1]; w = max(3,round(h*a.shape[1]/a.shape[0]))
+    b = shrink(a,w,h); return np.concatenate([b,np.where(np.abs(b-EGA[15]).sum(-1) > 40,255,0)[...,None]],-1)

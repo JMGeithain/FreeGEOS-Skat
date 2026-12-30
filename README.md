@@ -1,5 +1,7 @@
 # Skat für FreeGEOS
 
+**Version 1.2 (30. Dezember 2026):** Das Altenburger Blatt zeigt jetzt richtige Karten: das deutsche Blatt, das Gunter Gerhardt für XSkat gezeichnet hat (CC BY-SA 3.0, von Wikimedia Commons).
+
 **Version 1.1.4 (30. Dezember 2026):** Altenburger Blatt im Menü Optionen umschaltbar: Schellen, Rot, Grün und Eichel mit Unter und Ober (U/O) statt Karo, Herz, Pik und Kreuz mit Bube und Dame; eigene Zeichen, Einstellung wird in der GEOS.INI gespeichert und gilt auch mitten im Spiel. Hilfe ausführlicher mit neuen Themen „Altenburger Blatt“, „Optionen“ und „Tasten“. Von Johannes auf seinem System bestätigt und hochgeladen.
 
 Skat für dich und zwei Computer, nach den Regeln der Internationalen Skatordnung.
@@ -7,6 +9,8 @@ Bruno der Bär (das bist du), Kater Moritz und Eule Eulalia sitzen am Filztisch,
 reizen in Sprechblasen, werfen ihre Karten hin und schreiben eine Liste.
 
 ![Skat in FreeGEOS](bilder/skat.gif)
+
+![Altenburger Blatt](bilder/altenburger-blatt.png)
 
 | 1024 x 768, 64K Farben | Rückseite aussuchen | VGA, 16 Farben |
 |---|---|---|
@@ -116,6 +120,13 @@ Spielwerte und Abrechnung und lässt die Computer auf dem PC tausende Spiele aus
 Die zwölf Figurenkarten und 14 Rückseiten stammen aus GeoDeck, dem Kartensatz von
 FreeGEOS (`Appl/Art/Decks/GeoDeck`, Apache License 2.0); Farben und große Fassung
 sind bearbeitet.
+
+Das Altenburger Blatt zeichnete **Gunter Gerhardt** für XSkat. Es steht unter
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) und kommt von
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:German_Skat_cards_(SVG_set_by_Mfrasca)).
+Für das Spiel ist es verkleinert, etwas weicher gefärbt und hat größere Werte in den
+Ecken. Diese Bilder, auch die bearbeiteten in `skbild1.goc` und `skbild2.goc`, bleiben
+unter CC BY-SA 3.0; Einzelheiten in `tools/deutsches-blatt/LIZENZ.txt`.
 
 ## Version 1.1.2 (28. Dezember 2026)
 

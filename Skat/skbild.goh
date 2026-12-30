@@ -194,7 +194,8 @@ PaintBadge(word p)
     FillBox(b.l, b.t + 1, b.r, b.b - 1, C_GOLD + 1);
     FillBox(b.l + 1, b.t + 1, b.r - 1, b.b - 1, C_GOLD + 5);
     FillBox(b.l + Z(1) + 1, b.t + Z(1) + 1, b.r - Z(1) - 1, b.b - Z(1) - 1, C_PAPER);
-    DrawInk(nr, (b.l + b.r) / 2, (b.t + b.b) / 2, g < 2, FALSE);
+    if ((sOpts & OPT_ALT) && g < G_GRAND) DrawMid(SP_GER_S + g, (b.l + b.r) / 2, (b.t + b.b) / 2);
+    else DrawInk(nr, (b.l + b.r) / 2, (b.t + b.b) / 2, g < 2, FALSE);
 }
 
 static void

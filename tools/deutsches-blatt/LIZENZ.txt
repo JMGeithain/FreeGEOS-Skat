@@ -1,0 +1,19 @@
+Deutsches Blatt (Schellen, Rot, Gruen, Eichel)
+
+Urheber:  Gunter Gerhardt, gezeichnet fuer XSkat
+Lizenz:   Creative Commons Namensnennung - Weitergabe unter gleichen
+          Bedingungen 3.0 (CC BY-SA 3.0)
+          https://creativecommons.org/licenses/by-sa/3.0/
+Quelle:   Wikimedia Commons, "German Skat cards (SVG set by Mfrasca)"
+          https://commons.wikimedia.org/wiki/Category:German_Skat_cards_(SVG_set_by_Mfrasca)
+          als PNG uebernommen aus https://github.com/rnauber/xskat-pwa
+
+Hier im Ordner: unveraendert, nur umbenannt.
+
+Fuer das Spiel bearbeitet (tools/karten.py): auf Kartengroesse gebracht,
+Farben etwas weicher, groessere Wertschilder in den Ecken, untere Haelfte =
+gedrehte obere Haelfte, einzelne Farbzeichen ausgeschnitten.
+
+Auch die bearbeiteten Bilder (GER, GER_S, GER_T in Skat/skbild1.goc und
+Skat/skbild2.goc) stehen unter CC BY-SA 3.0, nicht unter der Apache-Lizenz
+des Programms.

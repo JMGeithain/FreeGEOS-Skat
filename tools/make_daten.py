@@ -47,6 +47,11 @@ for sz in (2,3,4):
     for a in range(3):
         for m in range(5): add('PORT',K.portrait(sz,a,m),0)
     for i in range(4): add('MUG',K.mug(sz,i),0)
+    for t in 'UO': add('RANK_G',K.glyph(t,17*q,15*q),1)
+    for s in range(4):                                  # deutsches Blatt: halbe Karten
+        for r in ('7','8','9','o','k','10','a','u'): add('GER',K.gcard(s,r,sz),0)
+    for s in range(4): add('GER_S',K.gpip(s,int(14*q)),0)
+    for s in range(4): add('GER_T',K.gpip(s,int(24*q)),0)
     for r in (6,3.5): add('STAR',K.star(sz,r),0)
     e = K.emblem(sz)
     for i in range(4): add('EMBLEM',e[len(e)//4*i:len(e)//4*(i+1)],2)       # vier Streifen, sonst zu gross
@@ -56,11 +61,12 @@ for sz in (2,3,4):                                      # Buchstaben und Zeichen
 
 # --------------------------------------------------- Palette
 wt = np.array([.55,.77,.40])**.5
-P = np.concatenate([a[a[...,3]>127][:,:3] for sz in (3,4) for (a,k),n in zip(imgs[sz],names) if k == 0])
+P = np.concatenate([a[a[...,3]>127][:,:3] for sz in (3,4) for (a,k),n in zip(imgs[sz],names) if k == 0 and n[:3] != 'GER'])
 F = np.concatenate([a[a[...,3]>127][:,:3] for sz in (3,4) for (a,k),n in zip(imgs[sz],names) if n in ('PORT','MUG')])
+G = np.concatenate([a[a[...,3]>127][:,:3] for sz in (3,4) for (a,k),n in zip(imgs[sz],names) if n[:3] == 'GER'])
 def far(x): return x[cKDTree(np.array(pal[8:])*wt).query(x*wt)[0] > 5]
 def km(x,n): x = x[rng.choice(len(x),50000)]*wt; c,_ = kmeans2(x,n,iter=30,minit='++',seed=5); return list(np.clip(c/wt,0,255))
-pal += km(far(F),88); pal += km(far(P),252-len(pal))
+pal += km(far(F),76); pal += km(far(G),28); pal += km(far(P),252-len(pal))
 pal = np.clip(np.round(np.array(pal)),0,255).astype(int); N = len(pal); print('Farben',N)
 tree = cKDTree(pal[8:]*wt)
 def index(rgb): return tree.query(np.asarray(rgb,float).reshape(-1,3)*wt)[1].reshape(np.shape(rgb)[:-1])+8
@@ -118,7 +124,7 @@ felt = np.clip(np.round(5.0+rng.normal(size=(H,W))*.52+noise(5,2,8)*.28),3,7).as
 def hexes(v,per=24): v = list(map(int,v)); return ',\n'.join('    '+','.join('0x%02x'%q for q in v[i:i+per]) for i in range(0,len(v),per))
 o = ['''/***********************************************************************
  *
- *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.2 fuer FreeGEOS
  *  DATEI:     skdaten.goh  -  Farben und Bilder
  *
  *  Erzeugt von tools/make_daten.py - nicht von Hand aendern.
@@ -146,7 +152,8 @@ o = ['''/***********************************************************************
 /* Nummern der Bilder; es gibt jedes in drei Groessen */
 ''' % (N,C_CARD,C_SUIT,C_CONF,C_GOLD,C_WOOD,LV,C_FELT,LV,len(K.BACKS)+1)]
 note = dict(PAPER='leere Karte, gross',PAPER_S='... und klein',BACK='Rueckseiten, gross',BACK_S='... klein',COURT='Figuren: je Farbe Dame, Koenig, Bube',RANK='Buchstaben 7 8 9 D K 10 A B (Stufen, siehe DrawInk)',RANK_S='... auf der kleinen Karte, dazu G und N',
-  PIP='Farbzeichen: Zahlenkarten',PIP_C='... Ecke',PIP_A='... Ass',PIP_S='... kleine Karte, oben',PIP_T='... und unten',PORT='je Spieler: normal, blinzelt, froh, traurig, denkt',MUG='Bierkrug, voll .. leer',STAR='Funkeln, gross und klein',EMBLEM='in den Filz gestickt, vier Streifen')
+  PIP='Farbzeichen: Zahlenkarten',PIP_C='... Ecke',PIP_A='... Ass',PIP_S='... kleine Karte, oben',PIP_T='... und unten',PORT='je Spieler: normal, blinzelt, froh, traurig, denkt',MUG='Bierkrug, voll .. leer',STAR='Funkeln, gross und klein',RANK_G='U und O fuer das deutsche Blatt, klein',GER='deutsches Blatt: obere Haelfte, je Farbe 7 8 9 O K 10 A U',GER_S='... Farbzeichen, klein',GER_T='... gross',
+  EMBLEM='in den Filz gestickt, vier Streifen')
 seen = set()
 for i,n in enumerate(names):
     if n not in seen: seen.add(n); o.append('#define SP_%-9s%-4d        /* %s */\n'%(n,i,note[n]))
@@ -186,12 +193,13 @@ for part,sizes in ((1,(2,3)),(2,(4,))):
     o.clear(); have = {}; tab = []
     o.append('''/***********************************************************************
  *
- *  PROJEKT:   Skat 1.0 fuer FreeGEOS
+ *  PROJEKT:   Skat 1.2 fuer FreeGEOS
  *  DATEI:     skbild%d.goc  -  die Bilder, %s
  *
  *  Erzeugt von tools/make_daten.py - nicht von Hand aendern.
  *  Figurenkarten und Rueckseiten (ausser der letzten) aus GeoDeck, dem
- *  Kartensatz von FreeGEOS, Apache License 2.0.
+ *  Kartensatz von FreeGEOS, Apache License 2.0. Deutsches Blatt (GER) von
+ *  Gunter Gerhardt, CC BY-SA 3.0, siehe tools/deutsches-blatt/LIZENZ.txt.
  *
  ***********************************************************************/
 

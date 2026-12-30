@@ -1,5 +1,9 @@
-SKAT 1.1.4 FšR FREEGEOS
+SKAT 1.2 FšR FREEGEOS
 =======================
+
+NEU IN 1.2
+  Das Altenburger Blatt hat jetzt richtige Karten, gezeichnet von
+  Gunter Gerhardt fr XSkat (CC BY-SA 3.0, Wikimedia Commons).
 
 NEU IN 1.1.4
   Altenburger Blatt im Men Optionen umschaltbar: Schellen,
