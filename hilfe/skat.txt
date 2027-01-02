@@ -1,0 +1,104 @@
+# TOC | Skat – Hilfe
+Einer spielt allein gegen die beiden anderen. Wer das sein darf, entscheidet das Reizen. Der Alleinspieler gewinnt, wenn er mindestens 61 der 120 Augen bekommt. Bruno der Bär bist du, Kater Moritz und Eule Eulalia sind deine Mitspieler. Gespielt wird nach der Internationalen Skatordnung.
+> Die Karten -> Karten
+> Altenburger Blatt -> Altenburger Blatt
+> Reizen -> Reizen
+> Spielwert berechnen -> Spielwert
+> Drücken und ansagen -> Ansagen
+> Spielen -> Spielen
+> Nullspiel -> Null
+> Die Liste -> Liste
+> Optionen -> Optionen
+> Tasten -> Tasten
+
+# Karten | Die Karten
+Das Blatt hat 32 Karten: vier Farben mit je acht Karten. Jeder Spieler bekommt zehn Karten, zwei liegen als Skat in der Mitte.
+**Trumpf**
+* Trumpf sind immer die vier Buben: Kreuz, Pik, Herz, Karo.
+* Beim Farbspiel kommt die angesagte Farbe dazu, beim Grand bleiben die Buben allein Trumpf.
+* In jeder Farbe gilt von oben: Ass, Zehn, König, Dame, 9, 8, 7. Der Bube gehört nicht zu seiner Farbe, er ist Trumpf.
+**Augen**
+* Ass 11, Zehn 10, König 4, Dame 3, Bube 2, die übrigen Karten nichts
+* Zusammen sind es 120 Augen. Mit 61 ist das Spiel gewonnen, mit 60 verloren.
+* **Schneider:** Die Gegenseite bleibt unter 31 Augen.
+* **Schwarz:** Sie bekommt gar keinen Stich.
+
+# Altenburger Blatt | Altenburger Blatt
+Im Menü **Optionen** kannst du auf das Altenburger Blatt umschalten, das deutsche Blatt aus der Skatstadt Altenburg.
+* **Farben:** Schellen, Rot, Grün und Eichel statt Karo, Herz, Pik und Kreuz
+* **Figuren:** Unter und Ober statt Bube und Dame, auf den Karten steht U und O
+* **Trumpf:** die vier Unter in der Reihenfolge Eichel, Grün, Rot, Schellen
+* **Grundwerte:** Schellen 9, Rot 10, Grün 11, Eichel 12
+Die Reihenfolge der Karten bleibt dieselbe, nur die Namen und Zeichen wechseln.
+Umschalten geht jederzeit, auch mitten im Spiel. Die Einstellung wird gespeichert.
+
+# Reizen | Reizen
+Gereizt wird um den [Spielwert](Spielwert). Einer sagt einen Wert, der andere hält ihn oder passt. Wer am Ende den höchsten Wert gehalten hat, spielt allein und darf den Skat aufnehmen.
+* Reize nur so hoch, wie dein Spiel wert ist. Überreizt du dich, ist das Spiel verloren, auch wenn du 61 Augen bekommst.
+* **Tipp** (Taste H) sagt dir, wie weit du mit deinem Blatt gehen kannst und welches Spiel sich anbietet.
+**Faustregel:** Zähle deine sicheren Stiche und deine Trümpfe. Ein Farbspiel mit vier Trümpfen und zwei Assen ist meist einen Versuch wert. Ein Grand braucht die hohen Buben oder lange Farben.
+
+# Spielwert | Spielwert berechnen
+1. Zähl die Spitzen: Mit wie vielen Trümpfen von oben, oder ohne wie viele spielst du? Die Reihe ist Kreuz-Bube, Pik-Bube, Herz-Bube, Karo-Bube, dann Trumpf-Ass, Trumpf-Zehn und so weiter.
+2. Zähl eins dazu für das Spiel selbst und je eins für Hand, Schneider und Schwarz. Angesagter Schneider und Schwarz zählen noch einmal dazu.
+3. Nimm das Ganze mal dem Grundwert: Karo 9, Herz 10, Pik 11, Kreuz 12, Grand 24.
+**Beispiel:** Mit zweien, Spiel drei, mal Pik 11 ergibt 33.
+**Null** zählt fest 23, Null Hand 35, Null ouvert 46, Null ouvert Hand 59.
+
+# Ansagen | Drücken und ansagen
+1. Nimm den Skat auf.
+2. Leg zwei Karten weg. Sie zählen am Ende für dich. Drücke also Augen, die du sonst verlieren würdest, und mach dich in einer Farbe blank, um stechen zu können.
+3. Such dein Spiel aus.
+**Aus der Hand:** Spielst du, ohne den Skat anzusehen, darfst du auch Schneider, Schwarz und ouvert ansagen. Ouvert heißt: Du legst deine Karten offen hin und musst jeden Stich bekommen.
+**Knöpfe oder Tasten 1 bis 6:** Kreuz, Pik, Herz, Karo, Grand, Null. Mit Altenburger Blatt: Eichel, Grün, Rot, Schellen, Grand, Null.
+
+# Spielen | Spielen
+Vorhand kommt heraus, dann geht es reihum. Klick auf eine Karte oder zieh sie auf den Tisch.
+* Die angespielte Farbe muss bedient werden. Trumpf ist eine eigene Farbe.
+* Wer nicht bedienen kann, darf mit Trumpf stechen oder eine Karte abwerfen.
+* Der höchste Trumpf gewinnt den Stich, sonst die höchste Karte der angespielten Farbe.
+* Wer den Stich bekommt, kommt als Nächster heraus.
+**Letzter Stich** zeigt den vergangenen Stich noch einmal. In den [Optionen](Optionen) kannst du verbotene Karten abdunkeln und Augen mitzählen lassen.
+
+# Null | Nullspiel
+Beim Nullspiel darf der Alleinspieler keinen einzigen Stich bekommen.
+* Es gibt keinen Trumpf, auch die Buben sind normale Karten ihrer Farbe.
+* Die Reihenfolge ist anders: Ass, König, Dame, Bube, Zehn, 9, 8, 7.
+* Gut sind lange Reihen von unten, etwa 7, 8, 9 in einer Farbe.
+* Eine blanke hohe Karte, die du nicht loswirst, macht das Spiel meist kaputt.
+Der Tipp hilft auch hier.
+
+# Liste | Die Liste
+Eine Liste hat 6, 12, 24 oder 36 Spiele. Der Geber wechselt nach jedem Spiel.
+* **Gewonnen:** Der Spielwert kommt dazu.
+* **Verloren:** Das Doppelte geht ab.
+* **Eingepasst:** Das Spiel zählt nicht.
+**Turnierwertung nach Seeger und Fabian:** 50 Punkte für jedes gewonnene Spiel, minus 50 für jedes verlorene. Verliert der Alleinspieler, bekommen die Gegner je 40 Punkte.
+Eine angefangene Liste wird beim Beenden gesichert und beim nächsten Start fortgesetzt. In der Statistik stehen deine Alleinspiele, Siege und Rekorde.
+
+# Optionen | Optionen
+Alle Einstellungen werden gespeichert.
+* **Töne:** Karten, Stiche und Ansagen klingen.
+* **Gesichter blinzeln:** Bruno, Moritz und Eulalia leben ein wenig.
+* **Nicht erlaubte Karten abdunkeln:** Was du nicht spielen darfst, liegt im Schatten.
+* **Augen mitzählen:** Die Seitentafel zeigt die Augen beider Seiten.
+* **Schneller spielen:** Die Karten fliegen zügiger.
+* **Altenburger Blatt:** siehe [Altenburger Blatt](Altenburger Blatt)
+* **Kartenrückseite:** 15 Rückseiten zur Auswahl
+* **Farben:** 16 Farben, 256 Farben oder echte Farben ab 64K
+* **Statistik löschen:** fängt die Zählung von vorn an
+
+# Tasten | Tasten
+* **Klick** oder **Ziehen:** Karte ausspielen
+* **Pfeil links, rechts:** Karte wählen, **Eingabe:** spielen
+* **J, P:** ja und passe beim Reizen
+* **1** bis **6:** Kreuz, Pik, Herz, Karo, Grand, Null ansagen
+* **O:** Hand ordnen
+* **H:** Tipp
+* **L:** letzter Stich
+* **S:** Statistik
+* **R:** Kartenrückseite
+* **N** oder **F2:** neue Liste
+* **T:** Töne, **G:** Blinzeln
+* **V:** volle Fenstergröße
+* **F1:** diese Hilfe

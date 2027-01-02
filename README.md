@@ -1,5 +1,8 @@
 # Skat für FreeGEOS
 
+**Hilfe neu gesetzt (2. Januar 2027):** Inhaltsverzeichnis mit eingerückten blauen Pfeilen, Schrift und Abstände wie in den Originalhilfen. Die Taste F1 und das Fragezeichen öffnen sie wie bisher. Am Programm ändert sich nichts, es genügt, `fertig/SKATH.000` nach `USERDATA\HELP` zu kopieren. Der Text steht in `hilfe/skat.txt`, gebaut wird mit
+`python3 tools/hilfe.py hilfe/skat.txt "Skat Hilfe" fertig/SKATH.000`.
+
 **Version 1.2 (30. Dezember 2026):** Das Altenburger Blatt zeigt jetzt richtige Karten: das deutsche Blatt, das Gunter Gerhardt für XSkat gezeichnet hat (CC BY-SA 3.0, von Wikimedia Commons).
 
 **Version 1.1.4 (30. Dezember 2026):** Altenburger Blatt im Menü Optionen umschaltbar: Schellen, Rot, Grün und Eichel mit Unter und Ober (U/O) statt Karo, Herz, Pik und Kreuz mit Bube und Dame; eigene Zeichen, Einstellung wird in der GEOS.INI gespeichert und gilt auch mitten im Spiel. Hilfe ausführlicher mit neuen Themen „Altenburger Blatt“, „Optionen“ und „Tasten“. Von Johannes auf seinem System bestätigt und hochgeladen.
@@ -97,7 +100,7 @@ Spielwerte und Abrechnung und lässt die Computer auf dem PC tausende Spiele aus
 ## Änderungen
 
 - 1.1.1 (26. Dezember 2026): Echte GeoWrite-Hilfe `fertig/SKATH.000`
-  (»Skat Hilfe«, Berkeley-Systemschrift, aus `hilfe/HILFE-VORSCHLAG.TXT`
+  (»Skat Hilfe«, aus `hilfe/skat.txt`
   erzeugt, gehört nach `USERDATA\HELP`; Themen Karten, Reizen, Spielwert,
   Ansagen, Spielen, Null und Liste als anklickbare Links auf der
   Inhaltsseite). F1 löst die Hilfe nicht mehr selbst per
